@@ -13,7 +13,7 @@
 - **Run locally:** `python3 app/server.py`, then open http://localhost:8000
 - **Run deterministic tests:** `python3 -m unittest discover tests`
 - **Run the live rate-limit check:** `python3 tests/live_rate_limit_check.py https://lc5909-starter.onrender.com` (expects 10 × 201, then 20 × 429)
-- **Run model evals:** not yet. The one model call (trip description parsing) is covered by deterministic validation tests in `tests/test_llm.py`; a 10-case eval comes in Build 4.
+- **Run model evals:** `python3 evals/run_eval.py <label>` runs the 10-case eval against the real model (~10 OpenRouter calls, < $0.001) and writes `evals/results-<label>.md`. Rubric: `evals/RUBRIC.md`. Run it after any change to the prompt or model in `app/llm.py`.
 
 ## Project Structure
 ```
@@ -27,6 +27,7 @@ app/
 docs/
   index.html           Product Page on GitHub Pages: pitch, living PRD, build log, PostHog snippet
   assets/              Screenshots used on the Product Page
+evals/                 10-case output-quality eval: RUBRIC.md, cases.json, run_eval.py, results-*.md
 tests/                 unittest suites for planner, llm, and security (rate limit, bad input; no network)
 render.yaml            Render deploy config (free web service, no database)
 SECURITY.md            Security audit: checked, found, fixed, left
