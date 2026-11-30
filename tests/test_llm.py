@@ -32,10 +32,23 @@ class NormalizeTest(unittest.TestCase):
         self.assertEqual(out["notes"], [])
 
     def test_messy_values_are_dropped_with_notes(self):
-        raw = '```json\n{"earliest_departure": "9:30", "home_by": "7pm", "group_size": "lots", "date": "2026-01-01"}\n```'
+        raw = '```json\n{"earliest_departure": "9:30", "home_by": "7 o\'clock", "group_size": "lots", "date": "2026-01-01"}\n```'
         out = llm.normalize(raw, ROUTE, TODAY)
         self.assertEqual(out["fields"], {"earliest_departure": "09:30"})
         self.assertEqual(len(out["notes"]), 3)  # bad home_by, bad group size, past date
+
+    def test_am_pm_times_are_converted(self):
+        out = llm.normalize('{"earliest_departure": "9am", "home_by": "7:30 PM"}', ROUTE, TODAY)
+        self.assertEqual(out["fields"], {"earliest_departure": "09:00", "home_by": "19:30"})
+
+    def test_unclear_notes_are_passed_through_and_capped(self):
+        out = llm.normalize('{"unclear": ["How many?", "", "When?", "Where?", "Extra"]}', ROUTE, TODAY)
+        self.assertEqual(out["notes"], ["How many?", "When?", "Where?"])
+
+    def test_off_topic_fills_nothing(self):
+        out = llm.normalize('{"off_topic": true, "group_size": 500, "title": "Train poem"}', ROUTE, TODAY)
+        self.assertEqual(out["fields"], {})
+        self.assertIn("doesn't look like a trip", out["notes"][0])
 
     def test_unsupported_destination_is_flagged(self):
         out = llm.normalize('{"destination": "Bear Mountain"}', ROUTE, TODAY)
