@@ -76,7 +76,9 @@ AI_REPLY = json.dumps({
 })
 
 
-class SearchTest(unittest.TestCase):
+class StubbedWeb(unittest.TestCase):
+    """Fake timetable, and every web lookup stubbed (no network, no cost)."""
+
     def setUp(self):
         self.t = make_transit()
         self._saved = {k: getattr(agent.places, k) for k in
@@ -96,10 +98,13 @@ class SearchTest(unittest.TestCase):
         for k, v in self._saved.items():
             setattr(agent.places, k, v)
 
-    def run_search(self):
+    def run_search(self, length="day"):
         suggest = lambda text, today, avoid=None: llm.normalize_search(AI_REPLY, today)
-        return agent.search("hike with views", "MNR:1", self.t, now=datetime(2026, 12, 6, 10, 0), suggest=suggest)
+        return agent.search("hike with views", "MNR:1", self.t, now=datetime(2026, 12, 6, 10, 0), suggest=suggest,
+                            length=length)
 
+
+class SearchTest(StubbedWeb):
     def test_only_verified_places_are_recommended(self):
         r = self.run_search()
         self.assertEqual([x["name"] for x in r["results"]], ["Washburn Trail"])
@@ -117,12 +122,12 @@ class SearchTest(unittest.TestCase):
     def test_same_day_search_skips_trains_that_already_left(self):
         suggest = lambda text, today, avoid=None: llm.normalize_search(AI_REPLY.replace("2026-12-09", "2026-12-06"), today)
         t = make_transit()
-        r = agent.search("x", "MNR:1", t, now=datetime(2026, 12, 9, 8, 30), day=DAY, suggest=suggest)
+        r = agent.search("x", "MNR:1", t, now=datetime(2026, 12, 9, 8, 30), day=DAY, suggest=suggest, length="day")
         self.assertEqual(r["results"], [])  # 08:00 train is gone
 
     def test_no_date_plans_for_tomorrow_with_note(self):
         suggest = lambda text, today, avoid=None: llm.normalize_search(AI_REPLY.replace('"2026-12-09"', "null"), today)
-        r = agent.search("x", "MNR:1", self.t, now=datetime(2026, 12, 8, 9, 0), suggest=suggest)
+        r = agent.search("x", "MNR:1", self.t, now=datetime(2026, 12, 8, 9, 0), suggest=suggest, length="day")
         self.assertEqual(r["date"], "2026-12-09")
         self.assertTrue(any("tomorrow" in n for n in r["notes"]))
 
@@ -133,16 +138,17 @@ FAILING_REPLY = json.dumps({"date": "2026-12-09", "earliest_departure": "7:30am"
 ]})
 
 
-class FallbackTest(SearchTest):
+class FallbackTest(StubbedWeb):
     """When nothing passes, the agent asks the AI once more, telling it what failed."""
 
-    def search_with(self, replies, may_retry=lambda: True):
+    def search_with(self, replies, may_retry=lambda: True, length="day"):
         calls = []
 
         def suggest(text, today, avoid=None):
             calls.append(avoid)
             return llm.normalize_search(replies[len(calls) - 1], today)
-        r = agent.search("hike", "MNR:1", self.t, now=datetime(2026, 12, 6, 10, 0), suggest=suggest, may_retry=may_retry)
+        r = agent.search("hike", "MNR:1", self.t, now=datetime(2026, 12, 6, 10, 0), suggest=suggest,
+                         may_retry=may_retry, length=length)
         return r, calls
 
     def test_retry_finds_a_reachable_place(self):
@@ -176,11 +182,73 @@ class FallbackTest(SearchTest):
             if avoid:
                 raise llm.LLMError("down")
             return llm.normalize_search(FAILING_REPLY, today)
-        r = agent.search("hike", "MNR:1", self.t, now=datetime(2026, 12, 6, 10, 0), suggest=suggest)
+        r = agent.search("hike", "MNR:1", self.t, now=datetime(2026, 12, 6, 10, 0), suggest=suggest, length="day")
         self.assertEqual((r["results"], len(r["rejected"])), ([], 2))
 
 
-class ResolveTest(SearchTest):
+class OvernightTest(StubbedWeb):
+    def test_one_night_checks_the_train_home_on_day_two(self):
+        p = agent.plan_trip(self.t, DAY, "MNR:1", BEACON_PLACE, 180, "07:30", nights=1)
+        self.assertTrue(p["ok"])  # a day trip fails (only train back 12:00); overnight works
+        self.assertEqual(p["return_date"], "2026-12-10")
+        self.assertEqual([j["dep"] for j in p["last_two"]], ["15:00", "17:30"])
+        self.assertEqual(agent.tr.to_min(p["latest_leave"]), 15 * 60 - p["access"]["minutes"] - agent.BUFFER_MIN)
+
+    def test_no_train_home_on_day_two_is_rejected(self):
+        p = agent.plan_trip(self.t, DAY, "MNR:1", MONTAUK_POINT, 120, "06:30", nights=1)
+        self.assertFalse(p["ok"])  # the fixture has no LIRR trains on 12-10
+        self.assertIn("Thu Dec 10", p["reason"])
+
+    def test_too_short_day_trip_becomes_overnight_when_length_is_any(self):
+        r = self.run_search(length="any")
+        names = {x["name"]: x["plan"] for x in r["results"]}
+        self.assertEqual(names["Washburn Trail"]["nights"], 0)
+        self.assertEqual(names["Beacon Riverfront"]["nights"], 1)
+        self.assertTrue(names["Beacon Riverfront"]["auto_overnight"])
+        self.assertTrue(any("one night" in n for n in r["notes"]))
+
+    def test_day_length_never_adds_a_night(self):
+        r = self.run_search(length="day")
+        self.assertEqual([x["name"] for x in r["results"]], ["Washburn Trail"])
+
+    def test_overnight_timeline_has_a_stay_and_day_two(self):
+        r = self.run_search(length="overnight")
+        x = next(x for x in r["results"] if x["name"] == "Beacon Riverfront")
+        steps = x["plan"]["timeline"]
+        self.assertIn("stay", [s["kind"] for s in steps])
+        self.assertEqual(steps[0]["day"], 1)
+        self.assertEqual(steps[-1]["day"], 2)
+        self.assertEqual(r["nights"], 1)
+
+
+class StayTest(StubbedWeb):
+    def cand(self, stay):
+        return {"name": "Beacon Riverfront", "town": "Beacon, NY", "place": dict(BEACON_PLACE), "stay": stay}
+
+    def test_stay_found_near_the_place_is_verified(self):
+        agent.places.wikipedia = lambda titles: {"Inn": dict(lat=41.55, lon=-73.97, title="The Inn", wiki_url="https://w/x",
+                                                            wikidata="Q9", infobox_website=None)}
+        agent.places.wikidata_websites = lambda qids: {"Q9": "https://inn.example/"}
+        out = agent.find_stay(self.cand({"name": "The Inn", "wikipedia_title": "Inn", "town": "Beacon, NY", "website": None}))
+        self.assertTrue(out["verified"])
+        self.assertEqual((out["name"], out["website"], out["found_on"]), ("The Inn", "https://inn.example/", "Wikipedia"))
+
+    def test_far_or_unknown_stay_is_not_named(self):
+        agent.places.wikipedia = lambda titles: {"Inn": dict(lat=44.0, lon=-74.0, title="Far Inn", wiki_url="https://w/x",
+                                                            wikidata=None, infobox_website=None)}
+        out = agent.find_stay(self.cand({"name": "Far Inn", "wikipedia_title": "Inn", "town": "X", "website": None}))
+        self.assertFalse(out["verified"])
+        self.assertIsNone(out["name"])  # an unchecked AI suggestion is never shown by name
+        self.assertIn("openstreetmap.org/search", out["search_url"])
+        self.assertIn("Beacon", out["search_url"])
+
+    def test_no_stay_suggestion_still_gives_a_map_search(self):
+        out = agent.find_stay(self.cand(None))
+        self.assertFalse(out["verified"])
+        self.assertTrue(out["search_url"])
+
+
+class ResolveTest(StubbedWeb):
     def test_places_past_the_lookup_limit_are_reported_not_dropped(self):
         cands = [{"name": f"Farm {i}", "wikipedia_title": None, "town": "X"} for i in range(agent.MAX_OSM_LOOKUPS + 2)]
         found, missing, skipped = agent.resolve(cands)

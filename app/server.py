@@ -156,10 +156,13 @@ class Handler(BaseHTTPRequestHandler):
                 today = agent.now_ny().date()
                 if not today <= day <= today + timedelta(days=transit.DAYS_AHEAD - 1):
                     return self._send(400, {"error": f"Pick a date in the next {transit.DAYS_AHEAD} days."})
+            length = str(body.get("length") or "any")
+            if length not in agent.LENGTHS:
+                return self._send(400, {"error": "Invalid trip length."})
             if not parse_budget_left():
                 return self._send(429, {"error": "Daily AI limit reached. Try again tomorrow."})
             try:
-                return self._send(200, agent.search(text, origin, t, day=day, may_retry=parse_budget_left))
+                return self._send(200, agent.search(text, origin, t, day=day, may_retry=parse_budget_left, length=length))
             except llm.LLMError as e:
                 status = 503 if "OPENROUTER_API_KEY" in str(e) else 502
                 return self._send(status, {"error": str(e)})

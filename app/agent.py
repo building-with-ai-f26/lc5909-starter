@@ -1,17 +1,21 @@
-"""The TrailTrain agent: keywords -> 2-3 day-trip plans that are verified to get you home.
+"""The TrailTrain agent: keywords -> 2-3 day-trip or overnight plans that are verified to get you home.
 
   1. llm.suggest_places     the AI reads the keywords and suggests up to 8 real places
   2. places.*               each place must exist on Wikipedia or OpenStreetMap (else dropped)
   3. plan_trip()            nearest Metro-North / LIRR station, trains there and back on that
                             date, and the latest time to leave; no way home = dropped
   4. photos + website       Wikimedia Commons photos, an official website that really loads
-  5. fallback               if nothing passes, ask the AI once more for different places,
+  4b. overnight             for a 1-night trip the train home is checked on day 2's timetable, and the
+                            AI's suggested place to stay is checked like any place
+  5. fallback               a day trip that is too short becomes overnight (if the user did not
+                            ask for a day trip); if nothing passes, ask the AI once more for different places,
                             telling it what failed and why; if that fails too, say so honestly
 
 Rules decide every time; the AI only picks places and suggests activities.
 """
 
 import math
+import urllib.parse
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
 
@@ -30,6 +34,10 @@ DETOUR = 1.4             # road distance / straight-line distance
 TAXI_MAX_KM = math.floor(TAXI_MAX_RIDE_MIN / 60 * TAXI_KMH / DETOUR * 10) / 10  # 14.2 km straight line
 DEFAULT_DEPARTURE = "08:00"
 MAX_OSM_LOOKUPS = 4      # Nominatim allows 1 request/second
+DAY1_END = 18 * 60       # overnight: day 1 sightseeing until about 6pm, then check in
+DAY2_START = 9 * 60 + 30 # overnight: back at the place at 9:30 on day 2
+LATEST_ARRIVAL = 21 * 60 # overnight: arriving later than 9pm is not a plan
+STAY_MAX_KM = 20         # a suggested place to stay must be this close to the place
 
 
 def now_ny():
@@ -64,73 +72,114 @@ def rank(plan):
     return (1, -plan["on_site_minutes"])
 
 
-def plan_trip(transit, day, origin_id, place, visit_minutes, earliest):
-    """Best plan to one place, or {"ok": False, "reason": ...}."""
+def plan_trip(transit, day, origin_id, place, visit_minutes, earliest, nights=0, day2_minutes=120):
+    """Best plan to one place, or {"ok": False, "reason": ..., "short": bool}.
+
+    nights=0: there and back on `day`. nights=1: there on `day`, home on the next day's timetable.
+    "short" means the only problem was too little time on site (so an overnight trip may work).
+    """
     stations = transit.nearest(place["lat"], place["lon"], limit=3, max_km=TAXI_MAX_KM)
     if not stations:
-        return {"ok": False, "reason": f"Too far from the trains: more than a {TAXI_MAX_RIDE_MIN}-minute taxi ride "
-                                       "from any Metro-North or LIRR station."}
-    best, reason = None, "No train runs there and back that day."
+        return {"ok": False, "short": False,
+                "reason": f"Too far from the trains: more than a {TAXI_MAX_RIDE_MIN}-minute taxi ride "
+                          "from any Metro-North or LIRR station."}
+    home_day = day + timedelta(days=nights)
+    best, short = None, False
+    reason = "No train runs there and back that day." if not nights else \
+        f"No train there on {day.strftime('%a %b %-d')} and back on {home_day.strftime('%a %b %-d')}."
     for st in stations:
         start, note = transit.start_for(origin_id, st["agency"])
         if start is None or start["id"] == st["id"]:
             continue
         acc = access(st["km"])
         out = [j for j in transit.journeys(day, start, st) if j["dep"] >= tr.to_min(earliest)]
-        back = transit.journeys(day, st, start)
+        back = transit.journeys(home_day, st, start)
         if not out or not back:
             continue
         go = out[0]
         at_place = go["arr"] + acc["minutes"]
         target = back[-2] if len(back) >= 2 else back[-1]  # aim for the second-to-last train; the last is the backup
         latest_leave = target["dep"] - acc["minutes"] - BUFFER_MIN
-        on_site = latest_leave - at_place
+        if nights:
+            if at_place > LATEST_ARRIVAL:
+                reason = f"The first train gets you there at {tr.to_hhmm(at_place)}, too late to start a trip."
+                continue
+            day2_start = DAY2_START
+            on_site = max(0, DAY1_END - at_place) + max(0, latest_leave - day2_start)
+            wanted = day2_start + day2_minutes + acc["minutes"]
+        else:
+            on_site = latest_leave - at_place
+            wanted = at_place + visit_minutes + acc["minutes"]
         if on_site < MIN_ON_SITE:
+            short = True
             reason = (f"Last trains home from {st['name']} leave at "
                       f"{', '.join(tr.to_hhmm(b['dep']) for b in back[-2:])}: only {max(on_site, 0)} min there.")
             continue
-        wanted = at_place + visit_minutes + acc["minutes"]
         rec = next((b for b in back if b["dep"] >= wanted and b["dep"] <= target["dep"]), target)
         cand = {
-            "ok": True, "station": st, "start": start, "start_note": note, "access": acc,
+            "ok": True, "nights": nights, "station": st, "start": start, "start_note": note, "access": acc,
             "outbound": _journey(go), "at_place": tr.to_hhmm(at_place), "at_place_min": at_place,
             "latest_leave": tr.to_hhmm(latest_leave), "on_site_minutes": on_site,
             "recommended_return": _journey(rec),
             "last_two": [_journey(b) for b in back[-2:]],
             "travel_minutes": go["arr"] - go["dep"] + acc["minutes"],
+            "return_date": home_day.isoformat(), "return_label": home_day.strftime("%a %b %-d"),
         }
-        cand["enough_time"] = on_site >= visit_minutes
+        cand["enough_time"] = nights > 0 or on_site >= visit_minutes
         if best is None or rank(cand) < rank(best):
             best = cand
-    return best or {"ok": False, "reason": reason}
+    if best:
+        return best
+    return {"ok": False, "reason": reason, "short": short}
 
 
-def timeline(plan, cand, source):
-    """The day as an ordered list of steps. Train steps are timetable facts; activities are AI suggestions."""
+def _train_steps(journey, source, day):
+    return [{"kind": "train", "day": day, "time": leg["dep"], "end": leg["arr"],
+             "title": f"Train {leg['train']} · {leg['from']} → {leg['to']}",
+             "detail": f"{leg['line']} line toward {leg['headsign']}", "source": source} for leg in journey["legs"]]
+
+
+def _activity_steps(acts, t, day):
     steps = []
-    for leg in plan["outbound"]["legs"]:
-        steps.append({"kind": "train", "time": leg["dep"], "end": leg["arr"],
-                      "title": f"Train {leg['train']} · {leg['from']} → {leg['to']}",
-                      "detail": f"{leg['line']} line toward {leg['headsign']}", "source": source})
-    acc = plan["access"]
-    steps.append({"kind": acc["mode"], "time": plan["outbound"]["arr"], "end": plan["at_place"],
-                  "title": f"{'Walk' if acc['mode'] == 'walk' else 'Taxi'} {acc['km']} km to {cand['name']}",
-                  "detail": f"About {acc['minutes']} min", "source": "Estimate from map distance"})
-    t = plan["at_place_min"]
-    for a in cand["activities"] or [{"title": f"Explore {cand['name']}", "minutes": cand["visit_minutes"]}]:
-        steps.append({"kind": "activity", "time": tr.to_hhmm(t), "end": tr.to_hhmm(t + a["minutes"]),
+    for a in acts:
+        steps.append({"kind": "activity", "day": day, "time": tr.to_hhmm(t), "end": tr.to_hhmm(t + a["minutes"]),
                       "minutes": a["minutes"], "title": a["title"], "detail": "",
                       "source": "AI suggestion, check the official website"})
         t += a["minutes"]
+    return steps, t
+
+
+def timeline(plan, cand, source):
+    """The trip as an ordered list of steps (each has "day": 1 or 2). Trains are timetable facts;
+    activities and the place to stay are AI suggestions."""
+    acc, last_day = plan["access"], 1 + plan.get("nights", 0)
+    steps = _train_steps(plan["outbound"], source, 1)
+    steps.append({"kind": acc["mode"], "day": 1, "time": plan["outbound"]["arr"], "end": plan["at_place"],
+                  "title": f"{'Walk' if acc['mode'] == 'walk' else 'Taxi'} {acc['km']} km to {cand['name']}",
+                  "detail": f"About {acc['minutes']} min", "source": "Estimate from map distance"})
+    explore = {"title": f"Explore {cand['name']}", "minutes": cand["visit_minutes"]}
+    if last_day == 1:
+        acts, _ = _activity_steps(cand["activities"] or [explore], plan["at_place_min"], 1)
+        steps += acts
+    else:
+        day1 = [a for a in cand["activities"] if a.get("day", 1) == 1] or [explore]
+        day2 = [a for a in cand["activities"] if a.get("day") == 2] or \
+            [{"title": f"More time at {cand['name']}", "minutes": 120}]
+        acts, t = _activity_steps(day1, plan["at_place_min"], 1)
+        steps += acts
+        stay = cand.get("stay_checked") or {}
+        steps.append({"kind": "stay", "day": 1, "time": tr.to_hhmm(max(t, plan["at_place_min"])), "end": "",
+                      "title": f"Check in: {stay['name']}" if stay.get("name") else "Check in near " + cand["name"],
+                      "detail": "Book ahead; check availability and price.",
+                      "source": stay.get("source") or "Find a place to stay: see the link below"})
+        acts, _ = _activity_steps(day2, DAY2_START, 2)
+        steps += acts
     rec = plan["recommended_return"]
-    steps.append({"kind": acc["mode"], "time": tr.to_hhmm(rec["dep_min"] - acc["minutes"] - BUFFER_MIN),
+    steps.append({"kind": acc["mode"], "day": last_day, "time": tr.to_hhmm(rec["dep_min"] - acc["minutes"] - BUFFER_MIN),
                   "end": tr.to_hhmm(rec["dep_min"] - BUFFER_MIN),
                   "title": f"Head back to {plan['station']['name']} station",
                   "detail": f"{BUFFER_MIN} min spare at the station", "source": "Estimate from map distance"})
-    for leg in rec["legs"]:
-        steps.append({"kind": "train", "time": leg["dep"], "end": leg["arr"],
-                      "title": f"Train {leg['train']} · {leg['from']} → {leg['to']}",
-                      "detail": f"{leg['line']} line toward {leg['headsign']}", "source": source})
+    steps += _train_steps(rec, source, last_day)
     return steps
 
 
@@ -186,21 +235,66 @@ def enrich(c):
     return c
 
 
+def find_stay(c):
+    """Check the AI's suggested place to stay, the same way as places. An unverified suggestion is
+    never shown by name; the user gets a map search for places to stay near the town instead."""
+    place, st = c["place"], c.get("stay")
+    near = c["town"] or c["name"]
+    out = {"name": None, "verified": False, "url": None, "website": None, "found_on": None,
+           "search_url": "https://www.openstreetmap.org/search?query=" + urllib.parse.quote(f"hotel near {near}"),
+           "source": None}
+    if not st:
+        return out
+
+    def close(lat, lon):
+        return tr.km(place["lat"], place["lon"], lat, lon) <= STAY_MAX_KM
+
+    try:
+        w = places.wikipedia([st["wikipedia_title"]]).get(st["wikipedia_title"]) if st["wikipedia_title"] else None
+        if w and close(w["lat"], w["lon"]):
+            site = places.wikidata_websites([w["wikidata"]]).get(w["wikidata"]) or w["infobox_website"]
+            out.update(name=w["title"], verified=True, url=w["wiki_url"], website=site, found_on="Wikipedia")
+        else:
+            o = places.nominatim(st["name"], st["town"])
+            if o and close(o["lat"], o["lon"]):
+                out.update(name=o["title"], verified=True, url=o["osm_url"], website=o["website"], found_on="OpenStreetMap")
+        if out["verified"] and not out["website"] and st["website"] and places.website_loads(st["website"]):
+            out["website"] = st["website"]
+    except Exception:  # network trouble: fall back to the map search
+        out.update(name=None, verified=False)
+    if out["verified"]:
+        out["source"] = f"AI suggestion, found on {out['found_on']}; check availability"
+    return out
+
+
 NOT_FOUND = "Not found near New York City on Wikipedia or OpenStreetMap, so not recommended."
 NOT_CHECKED = "Not checked: no Wikipedia article, and the OpenStreetMap lookup limit for one search was reached."
 
 
-def check(cands, transit, day, origin_id, earliest, source, room):
-    """Verify candidates and plan each one. Returns (results, rejected); at most `room` results."""
+def day2_minutes(c):
+    return sum(a["minutes"] for a in c["activities"] if a.get("day") == 2) or 120
+
+
+def check(cands, transit, day, origin_id, earliest, source, room, nights=0, auto_overnight=False):
+    """Verify candidates and plan each one. Returns (results, rejected); at most `room` results.
+
+    auto_overnight: a day trip that only fails for lack of time is tried again with one night.
+    """
     results, rejected = [], []
     found, missing, skipped = resolve(cands)
     for c in found:
         if len(results) >= room:
             break
-        plan = plan_trip(transit, day, origin_id, c["place"], c["visit_minutes"], earliest)
+        plan = plan_trip(transit, day, origin_id, c["place"], c["visit_minutes"], earliest, nights, day2_minutes(c))
+        if not plan["ok"] and plan.get("short") and auto_overnight and not nights:
+            longer = plan_trip(transit, day, origin_id, c["place"], c["visit_minutes"], earliest, 1, day2_minutes(c))
+            if longer["ok"]:
+                plan = dict(longer, auto_overnight=True)
         if not plan["ok"]:
             rejected.append({"name": c["name"], "reason": plan["reason"]})
             continue
+        if plan["nights"]:
+            c = dict(c, stay_checked=find_stay(c))
         plan["timeline"] = timeline(plan, c, source)
         feed = transit.feeds[plan["station"]["agency"]]
         plan["schedule_url"], plan["railroad"] = feed.schedule_url, feed.name
@@ -210,10 +304,14 @@ def check(cands, transit, day, origin_id, earliest, source, room):
     return results, rejected
 
 
-def search(text, origin_id, transit, now=None, day=None, suggest=None, may_retry=lambda: True):
+LENGTHS = ("any", "day", "overnight")
+
+
+def search(text, origin_id, transit, now=None, day=None, suggest=None, may_retry=lambda: True, length="any"):
     """Run the whole agent. Returns {"results": [...], "rejected": [...], ...}.
 
-    may_retry() is asked before the second AI call (the server passes its daily AI budget).
+    length: "day" or "overnight" forces the trip length; "any" follows the words (AI "nights") and lets a
+    day trip that is too short become overnight. may_retry() is asked before the second AI call.
     """
     now = now or now_ny()
     today = now.date()
@@ -234,6 +332,9 @@ def search(text, origin_id, transit, now=None, day=None, suggest=None, may_retry
     base = {"date": day.isoformat(), "date_label": day.strftime("%A, %b %-d"), "theme": s["theme"],
             "earliest_departure": earliest, "origin": origin["name"] if origin else None,
             "follow_up": s["follow_up"], "notes": notes, "results": [], "rejected": [], "retried": False}
+    nights = {"day": 0, "overnight": 1}.get(length, s.get("nights", 0))
+    auto = length == "any" and nights == 0
+    base["nights"], base["length"] = nights, length if length in LENGTHS else "any"
     if not s["candidates"]:
         return base
     if not any(f.covers(day) for f in transit.feeds.values()):
@@ -241,7 +342,7 @@ def search(text, origin_id, transit, now=None, day=None, suggest=None, may_retry
         return base
 
     source = f"MTA GTFS timetable, downloaded {transit.loaded_on} (scheduled times, not live)"
-    results, rejected = check(s["candidates"], transit, day, origin_id, earliest, source, MAX_RESULTS)
+    results, rejected = check(s["candidates"], transit, day, origin_id, earliest, source, MAX_RESULTS, nights, auto)
 
     if not results and rejected and may_retry():
         # Fallback: one more AI call that knows what failed, so it can pick reachable places instead.
@@ -252,11 +353,13 @@ def search(text, origin_id, transit, now=None, day=None, suggest=None, may_retry
             s2 = {"candidates": []}
         seen = {c["name"].lower() for c in s["candidates"]}
         fresh = [c for c in s2["candidates"] if c["name"].lower() not in seen]
-        more, rejected2 = check(fresh, transit, day, origin_id, earliest, source, MAX_RESULTS)
+        more, rejected2 = check(fresh, transit, day, origin_id, earliest, source, MAX_RESULTS, nights, auto)
         results, rejected = more, rejected + rejected2
         if results:
             notes.append("The first ideas could not be reached by train that day, so I asked the AI for different places.")
 
+    if any(r["plan"].get("auto_overnight") for r in results):
+        notes.append("Some places are too far to see in one day, so they are planned with one night there.")
     base["rejected"] = rejected
     with ThreadPoolExecutor(max_workers=3) as ex:
         base["results"] = list(ex.map(enrich, results))

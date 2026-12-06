@@ -3,7 +3,7 @@
 > Give this file to your coding agent and check that it is using these instructions. Keep the stack, commands, and ground rules current.
 
 ## 1. Project Overview
-- **What this repo builds:** TrailTrain, an agent that turns a few keywords ("this Wednesday, a farm where I can feed animals") into 2-3 illustrated day-trip plans from NYC, each verified to get you home on Metro-North or LIRR. Single-user for now; group features are out of scope until phase 2.
+- **What this repo builds:** TrailTrain, an agent that turns a few keywords ("this Wednesday, a farm where I can feed animals") into 2-3 illustrated day-trip or one-night plans from NYC, each verified to get you home on Metro-North or LIRR. Single-user for now; group features are out of scope until phase 2.
 - **Primary user & core workflow:** [See the living PRD in `docs/index.html`]
 - **Tech stack:** Python 3 standard library only (`http.server`), one vanilla HTML/JS page (Leaflet map from unpkg with SRI), stateless (nothing is stored). One LLM call (OpenRouter, `app/llm.py`) suggests places (one more only if none pass the checks); `app/places.py` checks each one on Wikipedia / OpenStreetMap and fetches Wikimedia Commons photos and the official website; `app/transit.py` reads the official MTA GTFS timetables (downloaded at startup and daily) and `app/agent.py` verifies the trip home. Every train time comes from the timetable, never from the AI.
 
