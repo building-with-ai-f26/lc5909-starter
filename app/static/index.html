@@ -174,7 +174,7 @@ $("go").onclick = async () => {
   try {
     const r = await api("/api/search", { text, origin: $("origin").value, date: $("date").value || null });
     LAST = r; renderResults(r);
-    track("searched_trip", { ok: true, results: r.results.length, rejected: r.rejected.length, has_date: !!$("date").value });
+    track("searched_trip", { ok: true, results: r.results.length, rejected: r.rejected.length, retried: r.retried, has_date: !!$("date").value });
   } catch (e) {
     $("status").innerHTML = `<p class="note warn">${esc(e.message)}</p>`;
     track("searched_trip", { ok: false, status: e.status || 0 });
@@ -202,10 +202,10 @@ function renderResults(r) {
   if (!r.results.length) {
     $("fixDay").onclick = () => {
       const d = new Date(r.date + "T12:00:00"); d.setDate(d.getDate() + 1);
-      $("date").value = d.toISOString().slice(0, 10); $("go").click();
+      $("date").value = d.toISOString().slice(0, 10); track("used_fix", { fix: "next_day", retried: r.retried }); $("go").click();
     };
-    $("fixStation").onclick = () => { $("origin").scrollIntoView({ block: "center" }); $("origin").focus(); };
-    $("fixWords").onclick = () => { $("q").focus(); $("q").select(); };
+    $("fixStation").onclick = () => { track("used_fix", { fix: "station", retried: r.retried }); $("origin").scrollIntoView({ block: "center" }); $("origin").focus(); };
+    $("fixWords").onclick = () => { track("used_fix", { fix: "words", retried: r.retried }); $("q").focus(); $("q").select(); };
   }
 }
 
