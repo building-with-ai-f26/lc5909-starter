@@ -279,7 +279,7 @@
       <p><strong>How it is tested:</strong></p>
       <ul>
         <li><strong>Verification built in:</strong> the AI never makes the plan. It only suggests places and activities. A place is kept only if Wikipedia or OpenStreetMap knows it and the MTA timetable gets you there and back with at least 90 minutes on site. Rejected places are listed with the reason. When nothing passes, the agent retries once with the AI, telling it what failed.</li>
-        <li><strong>Validation layer:</strong> the server checks every value the AI returns (date in the next 30 days, HH:MM times, at most 8 places, website must be http(s), durations clamped). Covered by 54 automated tests on a fake timetable with no network.</li>
+        <li><strong>Validation layer:</strong> the server checks every value the AI returns (date in the next 30 days, HH:MM times, at most 8 places, website must be http(s), durations clamped). Covered by 48 automated tests on a fake timetable with no network.</li>
         <li><strong>PostHog evidence:</strong> <code>searched_trip</code> records how many options passed and failed and whether the AI fallback ran (never the typed text); <code>used_fix</code> records which one-click fix was used after an empty result (next day, station, or words); <code>opened_plan</code> records which card was opened; <code>used_location</code> records that “Near me” was used (distance only, never coordinates).</li>
         <li><strong>Next:</strong> rewrite the 10-case eval for keyword search (do suggested places exist, match the keywords, and pass the return check?).</li>
       </ul>
