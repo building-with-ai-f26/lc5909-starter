@@ -1,32 +1,53 @@
 """TrailTrain local prototype server (Python standard library only).
 
 Run:  python3 app/server.py   then open http://localhost:8000
-Stateless: each plan is computed on request and nothing is stored.
+Stateless: each search is computed on request and nothing is stored.
+At startup (and once a day) it downloads the MTA timetables; until that
+finishes, /api/search answers 503 "loading".
 """
 
 import json
 import os
 import threading
 import time
+from datetime import date, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from collections import deque
 from pathlib import Path
 from urllib.parse import urlparse
 
+import agent
 import llm
-import planner
+import transit
 
 HERE = Path(__file__).parent
-ROUTE = json.loads((HERE / "data" / "route.json").read_text())
 INDEX = (HERE / "static" / "index.html").read_bytes()
 PORT = int(os.environ.get("PORT", "8000"))  # hosts like Render set PORT
 HOST = os.environ.get("HOST", "127.0.0.1")  # set HOST=0.0.0.0 when deployed
 
 # Abuse limits (see SECURITY.md). No database, so these are per server process.
 MAX_BODY_BYTES = 10_000
-RATE_LIMITS = {"plan": (10, 60), "parse": (5, 60)}  # bucket: (requests, per seconds) per client IP
-PARSE_DAILY_CAP = int(os.environ.get("PARSE_DAILY_CAP", "200"))  # all users; caps OpenRouter spend
+RATE_LIMITS = {"search": (5, 60)}  # bucket: (requests, per seconds) per client IP; each search = 1 AI call
+PARSE_DAILY_CAP = int(os.environ.get("PARSE_DAILY_CAP", "200"))  # AI calls per day, all users; caps OpenRouter spend
+REFRESH_SEC = 24 * 3600
 llm.load_env()
+
+TRANSIT = {"data": None, "error": None}  # filled by load_loop()
+
+
+def load_loop():
+    """Download both MTA timetables now, then refresh once a day."""
+    while True:
+        try:
+            TRANSIT["data"] = transit.Transit.download()
+            TRANSIT["error"] = None
+            print("MTA timetables loaded")
+        except Exception as e:  # keep serving the last good copy
+            TRANSIT["error"] = str(e)
+            print("MTA timetable download failed:", e)
+            time.sleep(300)
+            continue
+        time.sleep(REFRESH_SEC)
 
 HITS = {}  # (bucket, ip) -> deque of request times
 PARSE_DAY = {"day": None, "count": 0}
@@ -95,17 +116,19 @@ class Handler(BaseHTTPRequestHandler):
         parts = urlparse(self.path).path.strip("/").split("/")
         if parts == [""]:
             return self._send(200, INDEX, "text/html; charset=utf-8")
-        if parts == ["api", "route"]:
-            return self._send(200, {
-                "name": ROUTE["name"], "stations": ROUTE["stations"],
-                "fitness": list(ROUTE["hike_minutes"]), "data_status": ROUTE["data_status"],
-            })
+        if parts == ["api", "stations"]:
+            t = TRANSIT["data"]
+            if not t:
+                return self._send(503, {"error": "Loading the MTA timetable, try again in a few seconds."})
+            return self._send(200, {"stations": [
+                {k: s[k] for k in ("id", "name", "agency", "lat", "lon")} for s in t.origins()
+            ], "loaded_on": t.loaded_on})
         self._send(404, {"error": "Not found"})
 
     def do_POST(self):
         parts = urlparse(self.path).path.strip("/").split("/")
         ip = self._client_ip()
-        bucket = "parse" if parts == ["api", "parse"] else "plan"
+        bucket = "search"
         if rate_limited(bucket, ip):
             return self._send(429, {"error": "Too many requests. Wait a minute and try again."})
         try:
@@ -114,34 +137,32 @@ class Handler(BaseHTTPRequestHandler):
             self.close_connection = True
             return self._send(400, {"error": "Invalid request body"})
 
-        if parts == ["api", "parse"]:
+        if parts == ["api", "search"]:
             text = str(body.get("text") or "").strip()[:500]
             if not text:
-                return self._send(400, {"error": "Describe your trip first."})
+                return self._send(400, {"error": "Type what kind of day trip you want first."})
+            t = TRANSIT["data"]
+            if not t:
+                return self._send(503, {"error": "Loading the MTA timetable, try again in a few seconds."})
+            origin = str(body.get("origin") or "")
+            if not t.stop(origin):
+                return self._send(400, {"error": "Pick a starting station."})
+            day = None
+            if body.get("date"):
+                try:
+                    day = date.fromisoformat(str(body["date"])[:10])
+                except ValueError:
+                    return self._send(400, {"error": "Invalid date."})
+                today = agent.now_ny().date()
+                if not today <= day <= today + timedelta(days=transit.DAYS_AHEAD - 1):
+                    return self._send(400, {"error": f"Pick a date in the next {transit.DAYS_AHEAD} days."})
             if not parse_budget_left():
-                return self._send(429, {"error": "Daily AI limit reached. Fill in the form by hand."})
+                return self._send(429, {"error": "Daily AI limit reached. Try again tomorrow."})
             try:
-                return self._send(200, llm.parse_trip_request(text, ROUTE))
+                return self._send(200, agent.search(text, origin, t, day=day))
             except llm.LLMError as e:
                 status = 503 if "OPENROUTER_API_KEY" in str(e) else 502
                 return self._send(status, {"error": str(e)})
-
-        if parts == ["api", "plan"]:
-            station, fitness = str(body.get("station")), str(body.get("fitness"))
-            try:
-                budget = float(body.get("budget"))
-            except (TypeError, ValueError):
-                budget = -1
-            if station not in ROUTE["stations"] or fitness not in ROUTE["hike_minutes"] or budget < 0:
-                return self._send(400, {"error": "Please fill in station, fitness, and budget."})
-            dep = str(body.get("earliest_departure") or "")
-            hb = str(body.get("home_by") or "")
-            plan = planner.make_plan(
-                ROUTE, {"station": station, "fitness": fitness, "budget": budget},
-                dep if llm.TIME_RE.match(dep) else "08:30",
-                hb if llm.TIME_RE.match(hb) else None,
-            )
-            return self._send(200, plan)
 
         self._send(404, {"error": "Not found"})
 
@@ -150,5 +171,6 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
+    threading.Thread(target=load_loop, daemon=True).start()
     print(f"TrailTrain running at http://localhost:{PORT}")
     ThreadingHTTPServer((HOST, PORT), Handler).serve_forever()

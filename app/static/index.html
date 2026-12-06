@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>TrailTrain · prototype</title>
+  <title>TrailTrain · car-free day trips from NYC</title>
   <!-- PostHog analytics (project key is public by design; safe to commit) -->
   <script>
     !function(t,e){var o,n,p,r;e.__SV||(window.posthog && window.posthog.__loaded)||(window.posthog=e,e._i=[],e.init=function(i,s,a){function g(t,e){var o=e.split(".");2==o.length&&(t=t[o[0]],e=o[1]),t[e]=function(){t.push([e].concat(Array.prototype.slice.call(arguments,0)))}}p||((p=t.createElement("script")).type="text/javascript",p.crossOrigin="anonymous",p.async=!0,p.src=s.api_host.replace(".i.posthog.com","-assets.i.posthog.com")+"/static/array.js",p.onerror=function(){p=null},(r=t.getElementsByTagName("script")[0]).parentNode.insertBefore(p,r));var u=e;for(void 0!==a?u=e[a]=[]:a="posthog",u.people=u.people||[],Object.defineProperty(u,"toString",{configurable:!0,enumerable:!0,writable:!0,value:function(t){var e="posthog";return"posthog"!==a&&(e+="."+a),t||(e+=" (stub)"),e}}),Object.defineProperty(u.people,"toString",{configurable:!0,enumerable:!0,writable:!0,value:function(){return u.toString(1)+".people (stub)"}}),o="Eh Rh Ph Oh Lh qh init yd bd dd fd Sd wc md xd ad Ed Ad Rd Pd Od Fd capture getExtension gr pd gd calculateEventProperties Ld register register_once register_for_session unregister unregister_for_session zd hd jd getFeatureFlag getFeatureFlagPayload getFeatureFlagResult getAllFeatureFlags isFeatureEnabled reloadFeatureFlags updateFlags updateEarlyAccessFeatureEnrollment getEarlyAccessFeatures on onFeatureFlags onSurveysLoaded onSessionId getSurveys getActiveMatchingSurveys onActiveMatchingSurveysChanged renderSurvey displaySurvey cancelPendingSurvey canRenderSurvey canRenderSurveyAsync Hd identify setPersonProperties unsetPersonProperties group resetGroups setPersonPropertiesForFlags resetPersonPropertiesForFlags setGroupPropertiesForFlags resetGroupPropertiesForFlags reset Ud shutdown setIdentity clearIdentity get_distinct_id getGroups get_session_id get_session_replay_url alias set_config startSessionRecording stopSessionRecording sessionRecordingStarted captureException addExceptionStep captureLog startExceptionAutocapture stopExceptionAutocapture loadToolbar get_property getSessionProperty qd Td createPersonProfile setInternalOrTestUser Bd Uh zh opt_in_capturing opt_out_capturing Hh has_opted_in_capturing has_opted_out_capturing get_explicit_consent_status is_capturing clear_opt_in_out_capturing $d debug kc Ls getPageViewId captureTraceFeedback captureTraceMetric rd".split(" "),n=0;n<o.length;n++)g(u,o[n]);e._i.push([i,s,a])},e.__SV=1)}(document,window.posthog||[]);
@@ -14,146 +14,265 @@
         session_recording: { maskAllInputs: true }, // replays never show what testers type
     })
   </script>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
   <style>
-    :root { --bg:#f6f7f4; --card:#fff; --text:#1c2321; --muted:#5b6560; --border:#dfe3df; --accent:#2f6b4f; --warn:#b45309; --alert-bg:#fff7e6; }
-    * { box-sizing: border-box; }
+    :root { --bg:#f5f4ef; --card:#fff; --text:#1d2420; --muted:#5d6762; --border:#e2e0d8; --accent:#2f6b4f; --accent-soft:#e6f0ea; --warn:#a54d07; --warn-soft:#fff4e5; --ai:#6b4fa3; --ai-soft:#f1ecfa; }
+    * { box-sizing:border-box; }
     body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; background:var(--bg); color:var(--text); line-height:1.5; }
-    .wrap { max-width:760px; margin:0 auto; padding:32px 16px 64px; }
-    h1 { margin:0 0 4px; font-size:28px; }
-    h2 { font-size:18px; margin:0 0 12px; }
-    .sub { color:var(--muted); margin:0 0 20px; }
-    .card { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:20px; margin-bottom:16px; }
-    label { display:block; font-size:13px; color:var(--muted); margin:10px 0 4px; }
-    input, select, textarea { width:100%; padding:9px 10px; border:1px solid var(--border); border-radius:8px; font-size:15px; }
-    button { margin-top:14px; padding:10px 16px; border:0; border-radius:8px; background:var(--accent); color:#fff; font-size:15px; font-weight:600; cursor:pointer; }
-    .row { display:grid; grid-template-columns:repeat(auto-fit,minmax(160px,1fr)); gap:0 12px; }
-    .banner { background:var(--alert-bg); border:1px solid #f3d9a4; color:#7c4a03; padding:8px 12px; border-radius:8px; font-size:13px; margin-bottom:16px; }
-    table { width:100%; border-collapse:collapse; font-size:14px; }
-    td, th { text-align:left; padding:6px 8px; border-bottom:1px solid var(--border); }
-    .big { font-size:22px; font-weight:700; }
+    .wrap { max-width:980px; margin:0 auto; padding:28px 16px 80px; }
+    h1 { margin:0; font-size:30px; letter-spacing:-0.5px; }
+    h2 { font-size:20px; margin:0 0 8px; }
+    h3 { font-size:16px; margin:20px 0 8px; }
+    .sub { color:var(--muted); margin:2px 0 20px; }
     .muted { color:var(--muted); font-size:13px; }
     .warn { color:var(--warn); }
-    .hidden { display:none; }
+    .hidden { display:none !important; }
+    button, .btn { min-height:44px; padding:10px 18px; border:0; border-radius:10px; background:var(--accent); color:#fff; font-size:15px; font-weight:600; cursor:pointer; text-decoration:none; display:inline-flex; align-items:center; gap:6px; }
+    button.ghost, .btn.ghost { background:#fff; color:var(--accent); border:1px solid var(--accent); }
+    button:disabled { opacity:.6; cursor:wait; }
+    input, select, textarea { font:inherit; padding:10px 12px; border:1px solid var(--border); border-radius:10px; background:#fff; min-height:44px; }
+
+    .search { background:var(--card); border:1px solid var(--border); border-radius:16px; padding:16px; box-shadow:0 2px 10px rgba(0,0,0,.04); }
+    .search textarea { width:100%; border:0; font-size:18px; resize:none; outline:none; padding:4px; }
+    .search .bar { display:flex; flex-wrap:wrap; gap:8px; align-items:center; border-top:1px solid var(--border); padding-top:12px; margin-top:8px; }
+    .search .bar select { flex:1 1 200px; }
+    .search .bar .go { margin-left:auto; }
+    .examples { margin:10px 0 0; display:flex; flex-wrap:wrap; gap:8px; }
+    .chip { background:#fff; border:1px solid var(--border); border-radius:999px; padding:6px 12px; font-size:13px; cursor:pointer; min-height:36px; color:var(--text); font-weight:500; }
+    .tag { display:inline-block; background:var(--accent-soft); color:var(--accent); border-radius:999px; padding:2px 10px; font-size:12px; font-weight:600; margin:2px 4px 2px 0; }
+    .tag.ai { background:var(--ai-soft); color:var(--ai); }
+    .tag.warn { background:var(--warn-soft); color:var(--warn); }
+
+    .status { margin:18px 0 6px; }
+    .note { background:var(--warn-soft); border-radius:10px; padding:8px 12px; margin:6px 0; font-size:14px; }
+    .cards { display:grid; grid-template-columns:repeat(auto-fit,minmax(260px,1fr)); gap:16px; margin-top:12px; }
+    .card { background:var(--card); border:1px solid var(--border); border-radius:16px; overflow:hidden; display:flex; flex-direction:column; cursor:pointer; transition:transform .1s, box-shadow .1s; }
+    .card:hover { transform:translateY(-2px); box-shadow:0 6px 20px rgba(0,0,0,.08); }
+    .card img, .card .noimg { width:100%; height:180px; object-fit:cover; background:#dfe7e1; display:block; }
+    .card .noimg { display:flex; align-items:center; justify-content:center; font-size:40px; }
+    .card .body { padding:14px; flex:1; display:flex; flex-direction:column; gap:6px; }
+    .card .name { font-weight:700; font-size:17px; }
+    .card .why { font-size:14px; }
+    .clock { display:flex; align-items:baseline; gap:8px; background:var(--accent-soft); border-radius:10px; padding:8px 10px; margin-top:auto; }
+    .clock .t { font-size:22px; font-weight:800; color:var(--accent); }
+    details.rej { margin-top:16px; font-size:14px; }
+    details.rej li { margin:4px 0; }
+
+    .detail { background:var(--card); border:1px solid var(--border); border-radius:16px; padding:18px; margin-top:20px; }
+    .gallery { display:grid; grid-template-columns:2fr 1fr 1fr; grid-auto-rows:150px; gap:6px; border-radius:12px; overflow:hidden; }
+    .gallery figure { margin:0; position:relative; }
+    .gallery figure:first-child { grid-row:span 2; }
+    .gallery img { width:100%; height:100%; object-fit:cover; display:block; }
+    .gallery figcaption { position:absolute; left:0; right:0; bottom:0; background:linear-gradient(transparent,rgba(0,0,0,.65)); color:#fff; font-size:11px; padding:14px 8px 4px; }
+    .gallery figcaption a { color:#fff; }
+    .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:18px; }
+    #map { height:320px; border-radius:12px; border:1px solid var(--border); }
+    .bigclock { background:var(--accent); color:#fff; border-radius:14px; padding:14px 16px; }
+    .bigclock .t { font-size:34px; font-weight:800; line-height:1.1; }
+    .bigclock .muted { color:#d6e8de; }
+    .timeline { list-style:none; padding:0; margin:0; border-left:3px solid var(--border); }
+    .timeline li { position:relative; padding:8px 0 10px 18px; }
+    .timeline li::before { content:""; position:absolute; left:-8px; top:14px; width:13px; height:13px; border-radius:50%; background:#fff; border:3px solid var(--accent); }
+    .timeline li.activity::before { border-color:var(--ai); }
+    .timeline .time { font-weight:700; font-variant-numeric:tabular-nums; }
+    .timeline .src { font-size:12px; color:var(--muted); }
+    .links { display:flex; flex-wrap:wrap; gap:8px; margin-top:8px; }
+    .spinner { display:inline-block; width:16px; height:16px; border:2px solid #fff; border-top-color:transparent; border-radius:50%; animation:spin .8s linear infinite; }
+    @keyframes spin { to { transform:rotate(360deg); } }
+    @media (max-width:720px) { .grid2 { grid-template-columns:1fr; } .gallery { grid-template-columns:1fr 1fr; grid-auto-rows:120px; } .gallery figure:first-child { grid-column:span 2; grid-row:span 1; } }
   </style>
 </head>
 <body>
 <div class="wrap">
-  <h1>TrailTrain</h1>
-  <p class="sub">Car-free day trips from NYC, planned around the last train home.</p>
-  <div class="banner" id="data-status"></div>
-  <p class="muted" style="margin:-8px 0 16px;">Heads-up: this app uses PostHog analytics and session replay, so your clicks and scrolling in this app are recorded to help improve TrailTrain. Text you type into form fields is masked.</p>
+  <h1>🚆 TrailTrain</h1>
+  <p class="sub">Car-free day trips from NYC. Every idea is checked against the MTA timetable, so you know you can get home.</p>
+  <p class="muted" style="margin:-12px 0 16px;">Heads-up: this app uses PostHog analytics and session replay, so your clicks and scrolling are recorded to help improve TrailTrain. Text you type is masked.</p>
 
-  <!-- Screen 1: your trip -->
-  <div class="card" id="create">
-    <h2>1 · Your trip</h2>
-    <p class="muted" id="route-name"></p>
-    <label>Describe your trip (optional, AI fills the form below)</label>
-    <textarea id="c-text" rows="3" style="font:inherit" placeholder="e.g. this Saturday, can leave after 9am, need to be home by 7pm"></textarea>
-    <button id="c-parse" type="button">Fill from description</button>
-    <div id="c-parsed" class="muted"></div>
-    <div class="row">
-      <div><label>Date</label><input id="c-date" type="date" /></div>
-      <div><label>Earliest departure</label><input id="c-earliest" type="time" value="08:30" /></div>
-      <div><label>Home by</label><input id="c-homeby" type="time" /></div>
+  <div class="search">
+    <textarea id="q" rows="2" maxlength="500" placeholder="What kind of day trip? e.g. This Wednesday, a farm where I can feed animals"></textarea>
+    <div class="bar">
+      <select id="origin" aria-label="Starting station"><option>Loading stations…</option></select>
+      <button class="ghost" id="locate" type="button" title="Pick the station nearest to you">📍 Near me</button>
+      <input id="date" type="date" aria-label="Date (optional)" title="Date (optional: you can also just say it)" />
+      <button class="go" id="go" type="button">Plan my day</button>
     </div>
-    <div class="row">
-      <div><label>Starting station</label><select id="c-station"></select></div>
-      <div><label>Fitness</label><select id="c-fitness"></select></div>
-      <div><label>Budget for transit ($)</label><input id="c-budget" type="number" min="0" value="40" /></div>
+    <div class="examples">
+      <button class="chip" type="button">This Wednesday, a farm where I can feed animals</button>
+      <button class="chip" type="button">Saturday hike with a river view, back by 7pm</button>
+      <button class="chip" type="button">Beach walk on Long Island this Sunday</button>
     </div>
-    <button id="c-go">Plan my trip</button>
-    <p class="muted" id="c-msg"></p>
+    <p class="muted" id="loc-msg" style="margin:8px 0 0"></p>
   </div>
 
-  <!-- Screen 2: plan -->
-  <div class="card hidden" id="plan-card">
-    <h2>2 · Plan</h2>
-    <div id="plan"></div>
-  </div>
+  <div id="status" class="status"></div>
+  <div id="results"></div>
+  <div id="detail" class="detail hidden"></div>
 </div>
 
 <script>
 const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const safeHref = (u) => (/^https?:\/\//i.test(u || "") ? esc(u) : "#");
+const track = (event, props) => { try { window.posthog && posthog.capture(event, props); } catch (e) {} };
+let STATIONS = [], LAST = null, map = null;
 
 async function api(path, body) {
   const res = await fetch(path, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {});
-  const data = await res.json();
-  if (!res.ok) throw new Error(data.error || "Request failed");
+  let data = {};
+  try { data = await res.json(); } catch (e) {}
+  if (!res.ok) { const err = new Error(data.error || "Request failed"); err.status = res.status; throw err; }
   return data;
 }
-const track = (event, props, opts) => { try { window.posthog && posthog.capture(event, props, opts); } catch (e) {} };
-const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
-async function init() {
-  const route = await api("/api/route");
-  $("data-status").textContent = route.data_status;
-  $("route-name").textContent = "Route: " + route.name;
-  $("c-station").innerHTML = route.stations.map((s) => `<option>${esc(s)}</option>`).join("");
-  $("c-fitness").innerHTML = route.fitness.map((f) => `<option>${esc(f)}</option>`).join("");
-}
-
-$("c-parse").onclick = async () => {
-  const btn = $("c-parse");
-  btn.disabled = true; btn.textContent = "Reading…";
+async function loadStations(tries = 0) {
   try {
-    const { fields: f, notes } = await api("/api/parse", { text: $("c-text").value });
-    const ids = { date: "c-date", earliest_departure: "c-earliest", home_by: "c-homeby" };
-    for (const k in ids) if (f[k] != null) $(ids[k]).value = f[k];
-    track("parsed_trip_description", { ok: true, fields: Object.keys(f), notes: notes.length });
-    const understood = [
-      f.date && `date ${f.date}`, f.earliest_departure && `leave after ${f.earliest_departure}`,
-      f.home_by && `home by ${f.home_by}`,
-    ].filter(Boolean);
-    $("c-parsed").innerHTML =
-      `<p>Understood: ${esc(understood.join(" · ") || "nothing specific")}. Please check the form before planning.</p>` +
-      notes.map((n) => `<p class="warn">⚠ ${esc(n)}</p>`).join("");
+    const d = await api("/api/stations");
+    STATIONS = d.stations;
+    const groups = { MNR: "Metro-North", LIRR: "Long Island Rail Road" };
+    $("origin").innerHTML = Object.entries(groups).map(([k, label]) =>
+      `<optgroup label="${label}">` + STATIONS.filter((s) => s.agency === k)
+        .map((s) => `<option value="${esc(s.id)}">${esc(s.name)}</option>`).join("") + "</optgroup>").join("");
+    const gc = STATIONS.find((s) => s.agency === "MNR" && s.name === "Grand Central");
+    $("origin").value = gc ? gc.id : STATIONS[0].id;
   } catch (e) {
-    track("parsed_trip_description", { ok: false, error: e.message });
-    $("c-parsed").innerHTML = `<p class="warn">${esc(e.message)} You can still fill in the form by hand.</p>`;
-  } finally { btn.disabled = false; btn.textContent = "Fill from description"; }
-};
+    if (tries < 20) setTimeout(() => loadStations(tries + 1), 3000);
+    $("origin").innerHTML = "<option>Loading MTA timetable…</option>";
+  }
+}
 
-$("c-go").onclick = async () => {
-  $("c-msg").textContent = "";
+function km(a, b, c, d) {
+  const p = Math.PI / 180, x = Math.sin((c - a) * p / 2) ** 2 + Math.cos(a * p) * Math.cos(c * p) * Math.sin((d - b) * p / 2) ** 2;
+  return 12742 * Math.asin(Math.sqrt(x));
+}
+
+$("locate").onclick = () => {
+  if (!navigator.geolocation) { $("loc-msg").textContent = "Your browser can't share a location. Pick a station instead."; return; }
+  $("loc-msg").textContent = "Finding the station nearest to you… (your location stays in your browser)";
+  navigator.geolocation.getCurrentPosition((pos) => {
+    const { latitude: la, longitude: lo } = pos.coords;
+    const best = STATIONS.map((s) => ({ s, d: km(la, lo, s.lat, s.lon) })).sort((a, b) => a.d - b.d)[0];
+    if (!best) return;
+    $("origin").value = best.s.id;
+    $("loc-msg").textContent = `Starting from ${best.s.name} (${best.d.toFixed(1)} km from you).` + (best.d > 15 ? " You seem to be outside NYC, so this is the closest NYC station." : "");
+    track("used_location", { km: Math.round(best.d) });
+  }, () => { $("loc-msg").textContent = "Location not available. Pick your station from the list."; }, { timeout: 8000 });
+};
+document.querySelectorAll(".chip").forEach((c) => c.onclick = () => { $("q").value = c.textContent; $("q").focus(); });
+$("q").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); $("go").click(); } });
+
+const STEPS = ["Reading what you want…", "Finding real places that match…", "Checking each place on Wikipedia and OpenStreetMap…", "Checking trains there and back on the MTA timetable…", "Collecting photos and official websites…"];
+
+$("go").onclick = async () => {
+  const text = $("q").value.trim();
+  if (!text) { $("q").focus(); return; }
+  const btn = $("go"); btn.disabled = true; btn.innerHTML = '<span class="spinner"></span> Planning…';
+  $("detail").classList.add("hidden"); $("results").innerHTML = "";
+  let i = 0; $("status").innerHTML = `<p class="muted">${STEPS[0]}</p>`;
+  const tick = setInterval(() => { i = Math.min(i + 1, STEPS.length - 1); $("status").innerHTML = `<p class="muted">${STEPS[i]}</p>`; }, 2500);
   try {
-    const p = await api("/api/plan", {
-      station: $("c-station").value, fitness: $("c-fitness").value, budget: $("c-budget").value,
-      earliest_departure: $("c-earliest").value, home_by: $("c-homeby").value,
-    });
-    track("planned_trip", { ok: p.ok, used_description: !!$("c-text").value.trim(), has_home_by: !!$("c-homeby").value });
-    renderPlan(p);
-  } catch (e) { $("c-msg").textContent = e.message; }
+    const r = await api("/api/search", { text, origin: $("origin").value, date: $("date").value || null });
+    LAST = r; renderResults(r);
+    track("searched_trip", { ok: true, results: r.results.length, rejected: r.rejected.length, has_date: !!$("date").value });
+  } catch (e) {
+    $("status").innerHTML = `<p class="note warn">${esc(e.message)}</p>`;
+    track("searched_trip", { ok: false, status: e.status || 0 });
+  } finally { clearInterval(tick); btn.disabled = false; btn.textContent = "Plan my day"; }
 };
 
-function option(o, label) {
-  return `
-    <p><strong>${label}: ${esc(o.train)}</strong></p>
-    <table>
-      <tr><td>Board</td><td>${esc(o.station)}</td><td>${o.board}</td></tr>
-      <tr><td>Arrive</td><td>Cold Spring</td><td>${o.arrive}</td></tr>
-      <tr><td>On trail</td><td colspan="2">${o.trail_start} – ${o.trail_end}</td></tr>
-      <tr><td>Home</td><td>${esc(o.return_train || "none")}</td><td>leaves ${o.return_departs || "–"}</td></tr>
-      ${o.home ? `<tr><td></td><td>back at ${esc(o.station)}</td><td>${o.home}</td></tr>` : ""}
-    </table>
-    <p class="muted">Source: ${esc(o.source)}</p>`;
+const ICON = { walk: "🚶", taxi: "🚕", train: "🚆", activity: "✨" };
+
+function renderResults(r) {
+  const head = r.results.length
+    ? `<h2>${r.results.length} trip${r.results.length > 1 ? "s" : ""} for ${esc(r.date_label)}${r.theme ? " · " + esc(r.theme) : ""}</h2>
+       <p class="muted">From ${esc(r.origin)} · leaving after ${esc(r.earliest_departure)} · every option has a verified train home (scheduled times, not live).</p>`
+    : `<h2>No trip I could verify for ${esc(r.date_label)}</h2><p class="muted">Try other keywords, another day, or an earlier start.</p>`;
+  $("status").innerHTML = head + r.notes.map((n) => `<p class="note">${esc(n)}</p>`).join("") +
+    r.follow_up.map((q) => `<p class="note">❓ ${esc(q)} <span class="muted">Add it to your request and search again.</span></p>`).join("");
+  $("results").innerHTML = `<div class="cards">${r.results.map((x, i) => card(x, i)).join("")}</div>` +
+    (r.rejected.length ? `<details class="rej"><summary>Also checked, not recommended (${r.rejected.length})</summary><ul>${r.rejected.map((x) => `<li><b>${esc(x.name)}</b>: ${esc(x.reason)}</li>`).join("")}</ul></details>` : "");
+  document.querySelectorAll(".card").forEach((el) => el.onclick = () => openPlan(+el.dataset.i));
 }
 
-function renderPlan(p) {
-  $("plan-card").classList.remove("hidden");
-  if (!p.ok) { $("plan").innerHTML = `<p class="warn">${esc(p.reason)}</p>` + (p.warnings || []).map((w) => `<p class="warn">⚠ ${esc(w)}</p>`).join(""); return; }
-  $("plan").innerHTML = `
-    <div class="row">
-      <div><div class="muted">Latest off trail</div><div class="big">${p.latest_off_trail}</div><div class="muted">set by ${esc(p.latest_off_trail_reason)} (sunset ${p.sunset}, last train ${p.last_train_id} at ${p.last_train_home})</div></div>
-      <div><div class="muted">Hike length</div><div class="big">${Math.floor(p.hike_minutes / 60)}h ${p.hike_minutes % 60}m</div></div>
+function card(x, i) {
+  const p = x.plan, photo = x.place.photos[0];
+  return `<article class="card" data-i="${i}" tabindex="0">
+    ${photo ? `<img src="${esc(photo.url)}" alt="${esc(photo.caption)}" loading="lazy" />` : `<div class="noimg">🌿</div>`}
+    <div class="body">
+      <div class="name">${esc(x.name)}</div>
+      <div class="muted">${esc(x.town)}</div>
+      <div class="why">${esc(x.why)}</div>
+      <div>
+        <span class="tag">${esc(p.railroad)} · ${esc(p.station.name)}</span>
+        <span class="tag">${ICON[p.access.mode]} ${p.access.minutes} min from station</span>
+        ${x.seasonal_note ? `<span class="tag warn">⚠ season</span>` : ""}
+      </div>
+      <div class="clock"><span class="muted">Leave by</span><span class="t">${esc(p.latest_leave)}</span><span class="muted">to catch the ${esc(p.last_two[0].dep)} train</span></div>
     </div>
-    ${p.warnings.map((w) => `<p class="warn">⚠ ${esc(w)}</p>`).join("")}
-    <hr style="border:0;border-top:1px solid var(--border);margin:16px 0" />
-    ${option(p.main, "Main plan")}
-    ${p.backup ? option(p.backup, "Backup") : '<p class="muted">No backup train fits before sunset.</p>'}`;
-  $("plan-card").scrollIntoView({ behavior: "smooth" });
+  </article>`;
 }
 
-init();
+function openPlan(i) {
+  const x = LAST.results[i], p = x.plan, pl = x.place;
+  track("opened_plan", { rank: i + 1, railroad: p.railroad, access: p.access.mode });
+  const photos = pl.photos.map((ph) => `<figure><img src="${esc(ph.url)}" alt="${esc(ph.caption)}" loading="lazy" />
+      <figcaption>${esc(ph.date)} · ${esc(ph.author)} · ${esc(ph.license)} · <a href="${safeHref(ph.page)}" target="_blank" rel="noopener">source</a></figcaption></figure>`).join("");
+  const last2 = p.last_two.map((j, k) => `${esc(j.dep)} → ${esc(p.start.name)} ${esc(j.arr)}${k === p.last_two.length - 1 ? " (last train)" : ""}`).join("<br>");
+  const osmDir = `https://www.openstreetmap.org/directions?engine=fossgis_osrm_${p.access.mode === "walk" ? "foot" : "car"}&route=${p.station.lat}%2C${p.station.lon}%3B${pl.lat}%2C${pl.lon}`;
+  $("detail").innerHTML = `
+    <button class="ghost" id="back" type="button">← All options</button>
+    <h2 style="margin-top:14px">${esc(x.name)}</h2>
+    <p class="muted">${esc(x.town)} · ${esc(LAST.date_label)}</p>
+    ${photos ? `<div class="gallery">${photos}</div><p class="muted">Photos: Wikimedia Commons, taken near this place (date = when the photo was taken).</p>` : `<p class="muted">No Wikimedia Commons photos found near this place.</p>`}
+    <div class="grid2" style="margin-top:12px">
+      <div>
+        <div class="bigclock">
+          <div class="muted">Leave ${esc(x.name)} by</div>
+          <div class="t">${esc(p.latest_leave)}</div>
+          <div class="muted">${p.access.mode === "walk" ? "walk" : "taxi"} ${p.access.minutes} min + 15 min spare, to catch the ${esc(p.last_two[0].dep)} train${p.last_two.length > 1 ? " (the second-to-last; the last one is your backup)" : " (the only one left)"}</div>
+        </div>
+        <h3>Trains home from ${esc(p.station.name)}</h3>
+        <p>Suggested: <b>${esc(p.recommended_return.dep)}</b> → ${esc(p.start.name)} ${esc(p.recommended_return.arr)}<br><span class="muted">Last two of the day:</span><br>${last2}</p>
+        ${p.start_note ? `<p class="note">${esc(p.start_note)}</p>` : ""}
+        ${p.access.mode === "taxi" ? `<p class="note">🚕 ${p.access.km} km from the station: book a local taxi for the way back in advance; there may be none waiting.</p>` : ""}
+        ${x.seasonal_note ? `<p class="note">⚠ ${esc(x.seasonal_note)} <span class="tag ai">AI note</span></p>` : ""}
+        <p class="note">Opening hours: check the official website before you go.</p>
+      </div>
+      <div><div id="map"></div><p class="muted">Map © OpenStreetMap contributors</p></div>
+    </div>
+    ${pl.summary ? `<h3>About</h3><p>${esc(pl.summary)} <span class="muted">(<a href="${safeHref(pl.wiki_url)}" target="_blank" rel="noopener">Wikipedia</a>)</span></p>` : ""}
+    <h3>Your day</h3>
+    <ol class="timeline">${p.timeline.map((s) => `<li class="${s.kind}">
+        <span class="time">${esc(s.time)}–${esc(s.end)}</span> ${ICON[s.kind] || ""} ${esc(s.title)}
+        ${s.detail ? `<div class="muted">${esc(s.detail)}</div>` : ""}
+        <div class="src">${s.kind === "activity" ? '<span class="tag ai">AI suggestion</span>' : ""}Source: ${esc(s.source)}</div></li>`).join("")}</ol>
+    <h3>Check before you go</h3>
+    <div class="links">
+      ${pl.website ? `<a class="btn" href="${safeHref(pl.website)}" target="_blank" rel="noopener">Official website ↗</a>` : ""}
+      <a class="btn ghost" href="${safeHref(p.schedule_url)}" target="_blank" rel="noopener">${esc(p.railroad)} schedules ↗</a>
+      ${p.station.url ? `<a class="btn ghost" href="${safeHref(p.station.url)}" target="_blank" rel="noopener">${esc(p.station.name)} station ↗</a>` : ""}
+      <a class="btn ghost" href="${safeHref(osmDir)}" target="_blank" rel="noopener">Station → place directions ↗</a>
+    </div>
+    <p class="muted">${pl.website ? `Website found on: ${esc(pl.website_source)}. ` : "No official website could be verified. "}Place found on ${esc(pl.found_on)}. Train times: ${esc(LAST.source)}.</p>`;
+  $("detail").classList.remove("hidden");
+  $("back").onclick = () => { $("detail").classList.add("hidden"); $("results").scrollIntoView({ behavior: "smooth" }); };
+  $("detail").scrollIntoView({ behavior: "smooth" });
+  drawMap(p, pl, x.name);
+}
+
+function drawMap(p, pl, name) {
+  if (!window.L) { $("map").innerHTML = '<p class="muted" style="padding:12px">Map could not load.</p>'; return; }
+  if (map) { map.remove(); map = null; }
+  map = L.map("map", { scrollWheelZoom: false });
+  L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 18, attribution: "© OpenStreetMap contributors" }).addTo(map);
+  const st = [p.station.lat, p.station.lon], pt = [pl.lat, pl.lon];
+  L.marker(st).addTo(map).bindPopup(`🚆 ${esc(p.station.name)} station`);
+  L.marker(pt).addTo(map).bindPopup(esc(name)).openPopup();
+  L.polyline([st, pt], { color: p.access.mode === "walk" ? "#2f6b4f" : "#a54d07", dashArray: "6 6" }).addTo(map);
+  map.fitBounds([st, pt], { padding: [40, 40], maxZoom: 15 });
+}
+
+loadStations();
 </script>
 </body>
 </html>

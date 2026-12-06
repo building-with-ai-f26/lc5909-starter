@@ -1,27 +1,26 @@
 """Security checks: the rate limit stops a burst of 30 calls, bad input is refused.
 
-Starts the real server on a free local port (no network beyond localhost).
+Starts the real server on a free local port with the fake timetable and a
+stubbed agent (no network beyond localhost, no AI cost).
 Run from the repo root:  python3 -m unittest discover tests
 """
 
 import json
-import sys
 import threading
 import unittest
 import urllib.error
 import urllib.request
 from http.server import ThreadingHTTPServer
-from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "app"))
+from gtfs_fixture import make_transit
 
-import server  # noqa: E402
+import server
 
-PLAN = {"station": "Grand Central", "fitness": "moderate", "budget": 40}
+SEARCH = {"text": "farm with animals", "origin": "MNR:1"}
 
 
-def post(base, path, body, raw=None):
-    data = raw if raw is not None else json.dumps(body).encode()
+def call(base, path, body=None, raw=None):
+    data = raw if raw is not None else (json.dumps(body).encode() if body is not None else None)
     req = urllib.request.Request(base + path, data=data, headers={"Content-Type": "application/json"})
     try:
         with urllib.request.urlopen(req, timeout=5) as r:
@@ -35,39 +34,41 @@ class SecurityTest(unittest.TestCase):
     def setUpClass(cls):
         cls.httpd = ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
         cls.base = f"http://127.0.0.1:{cls.httpd.server_address[1]}"
-        cls._real_parse = server.llm.parse_trip_request
-        server.llm.parse_trip_request = lambda text, route: {"fields": {}, "notes": []}  # no network, no cost
+        cls._real_search = server.agent.search
+        server.agent.search = lambda text, origin, t, day=None: {"results": [], "rejected": []}  # no network, no cost
+        server.TRANSIT["data"] = make_transit()
         threading.Thread(target=cls.httpd.serve_forever, daemon=True).start()
 
     @classmethod
     def tearDownClass(cls):
-        server.llm.parse_trip_request = cls._real_parse
+        server.agent.search = cls._real_search
+        server.TRANSIT["data"] = None
         cls.httpd.shutdown()
         cls.httpd.server_close()
 
     def setUp(self):
         server.HITS.clear()
 
-    def test_30_plan_calls_hit_rate_limit(self):
-        codes = [post(self.base, "/api/plan", PLAN) for _ in range(30)]
-        self.assertEqual(codes[:10], [200] * 10)
-        self.assertEqual(codes[10:], [429] * 20)
-
-    def test_30_ai_parse_calls_hit_rate_limit(self):
-        codes = [post(self.base, "/api/parse", {"text": "4 of us Saturday"}) for _ in range(30)]
-        self.assertEqual(codes.count(429), 25)  # only 5 reach the LLM code path
+    def test_30_search_calls_hit_rate_limit(self):
+        codes = [call(self.base, "/api/search", SEARCH) for _ in range(30)]
+        self.assertEqual(codes[:5], [200] * 5)  # each search is one AI call
+        self.assertEqual(codes[5:], [429] * 25)
 
     def test_oversized_and_non_object_bodies_refused(self):
-        self.assertEqual(post(self.base, "/api/plan", None, raw=b"x" * 20_000), 400)
-        self.assertEqual(post(self.base, "/api/plan", [1, 2]), 400)
+        self.assertEqual(call(self.base, "/api/search", raw=b"x" * 20_000), 400)
+        self.assertEqual(call(self.base, "/api/search", [1, 2]), 400)
 
-    def test_bad_plan_fields_refused(self):
-        self.assertEqual(post(self.base, "/api/plan", dict(PLAN, station="Mars")), 400)
-        self.assertEqual(post(self.base, "/api/plan", dict(PLAN, budget=-5)), 400)
+    def test_bad_search_fields_refused(self):
+        self.assertEqual(call(self.base, "/api/search", dict(SEARCH, text="  ")), 400)
+        self.assertEqual(call(self.base, "/api/search", dict(SEARCH, origin="MNR:999")), 400)
+        self.assertEqual(call(self.base, "/api/search", dict(SEARCH, date="2001-01-01")), 400)
 
-    def test_removed_group_endpoints_are_404(self):
-        self.assertEqual(post(self.base, "/api/trips", {"title": "x"}), 404)
-        self.assertEqual(post(self.base, "/api/trips/some-id/join", {}), 404)
+    def test_stations_list(self):
+        self.assertEqual(call(self.base, "/api/stations"), 200)
+
+    def test_removed_endpoints_are_404(self):
+        for path in ("/api/plan", "/api/parse", "/api/trips"):
+            self.assertEqual(call(self.base, path, {}), 404)
 
 
 if __name__ == "__main__":

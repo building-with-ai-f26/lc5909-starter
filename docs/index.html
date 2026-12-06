@@ -169,7 +169,7 @@
     <header>
       <span class="eyebrow">NYU Stern · Building with AI · Fall 2026</span>
       <h1>TrailTrain</h1>
-      <p class="tagline">Helps people in New York without a car turn “where should I go this weekend?” into a doable plan that gets them home before the last train.</p>
+      <p class="tagline">Type a few words, like “this Wednesday, a farm where I can feed animals”, and get 2–3 illustrated car-free day trips from NYC, each checked against the MTA timetable so you know you can get home.</p>
       <div class="cta-row">
         <a class="btn" href="#live-demo" onclick="window.posthog && posthog.capture('clicked_try_product')">See the Product →</a>
         <a class="btn btn-secondary" href="#prd">Read the Living PRD</a>
@@ -183,7 +183,7 @@
       <h2>Product Showcase (Prototype / Live App / 2-Min Video)</h2>
       <p>
         <strong>Current Status:</strong> Build 4 · AI parsing eval 16/40 → 39/40 · live at <a href="https://lc5909-starter.onrender.com">lc5909-starter.onrender.com</a> (Render, free tier: the first load can take about 50s)<br />
-        <strong>Demo:</strong> screenshots of the local prototype below (sample timetable data, not yet verified against MTA).
+        <strong>Demo:</strong> screenshots below are from earlier builds; new screenshots of the keyword search come with the 2-minute video.
       </p>
       <figure style="margin:0 0 12px;">
         <img src="assets/ai-fill.png" alt="TrailTrain create-trip screen: a plain-language trip description was parsed by the AI into date, earliest departure, group size, and home-by time, with an Understood summary for the organizer to check" style="width:100%;border:1px solid var(--border);border-radius:8px;" />
@@ -201,9 +201,9 @@
       </div>
       <p><strong>The prototype only needs to prove one thing:</strong> every recommended trip has a verified way home. The screens to capture:</p>
       <ol>
-        <li>Describe the trip in one sentence (optional); the AI fills in the date and times</li>
-        <li>Enter your starting station, fitness level, and budget</li>
-        <li>Plan: trains, the latest time to leave the trail, and a backup option, each with its source</li>
+        <li>Type a few keywords and pick your starting station (or “Near me”)</li>
+        <li>Decision board: 2–3 photo cards, each with the latest time to leave; places that failed the check are listed with the reason</li>
+        <li>Plan page: photos, map, the day timeline, the last two trains home, and official links, each with its source</li>
       </ol>
       <p class="meta">Dec 6: the screenshots above show the earlier group version (invite link, join form, simulated delay). Those features were removed; group planning moves to phase 2.</p>
       <p class="meta">The app runs locally through Week 4. The cloud URL and 2-minute video come in Build 5.</p>
@@ -217,45 +217,46 @@
       <p class="meta">PRD v5 · Dec 6, 2026 · Emily Chen (v4: Nov 29 · v3: Nov 23 · v2: Nov 16 · v1: Nov 10)</p>
 
       <h3>0. The Problem</h3>
-      <p>Outdoor apps assume you drive. People without a car have to piece together transit schedules, weather, sunset, and the trip home on their own. General-purpose AI often recommends places with no usable transit, or where you would miss the last train, so they often just don’t go.</p>
-      <p><strong>Why an agent, not a regular app:</strong> it checks the way home before it recommends anything, and works out the latest time you can leave the trail, instead of handing out a list of places.</p>
+      <p>Outdoor apps assume you drive. People without a car have to piece together transit schedules, weather, sunset, and the trip home on their own. General-purpose AI often recommends places with no usable transit, or where you would miss the last train. And a list of names doesn’t show what a place looks like. So they often just don’t go.</p>
+      <p><strong>Why an agent, not a regular app:</strong> it turns a vague wish into concrete places, checks each one really exists, and checks the way home on the real timetable before it recommends anything. Places that fail are dropped, with the reason shown.</p>
 
       <h3>1. Target User & The Job to Be Done</h3>
       <p><strong>Who is this for?</strong> People who live in New York, don’t have a car (or don’t want to drive that day), and want to get outdoors once or twice a month. I can reach them through my friends, classmate group chats, and the hiking and ski communities I know. v1 plans for one person; planning for a group of friends is phase 2.</p>
       <p><strong>Reachability test:</strong> book 20-minute calls with 5 car-free hikers within 48 hours and ask each one: “The last time you planned a day trip without a car, which step was the biggest hassle?” If I can’t, narrow the user group further. <span class="todo">[TODO: interview progress _/5]</span></p>
-      <p><strong>Before → After:</strong> Today you switch back and forth between several tools. With the product, you enter your trip once and the agent works out the trains and the way home.</p>
+      <p><strong>Before → After:</strong> Today you switch between social media for ideas, Google Maps, and the MTA timetable. With the product, you type a few words like a search engine and get plans you can actually do.</p>
       <div class="table-wrap">
       <table>
         <tr><th>Step</th><th>Before (today)</th><th>After (with the product)</th></tr>
-        <tr><td>Pick a destination</td><td>Outdoor apps assume driving; you have to check yourself whether transit gets you there</td><td>Only recommends trails reachable by public transit</td></tr>
-        <tr><td>Plan departure</td><td>Reading timetables to find a train that leaves late enough but still leaves time to hike</td><td>Enter your starting station and earliest departure once; the agent picks a train and a backup</td></tr>
-        <tr><td>Getting home</td><td>Working back from the last train by hand, which is easy to get wrong</td><td>Works back from the last train automatically and gives the latest time to leave the trail</td></tr>
-        <tr><td>Changes before leaving</td><td>A delay or a weather change means re-checking everything by hand</td><td>Re-plan in one click (real-time data is a later step)</td></tr>
+        <tr><td>Pick a destination</td><td>Scrolling social media for ideas, then checking yourself whether transit gets you there</td><td>Type keywords (“farm, feed animals”); the agent suggests places and keeps only the ones reachable by Metro-North or LIRR</td></tr>
+        <tr><td>See what it’s like</td><td>A name on a list; you search for photos separately</td><td>Each option has dated, credited photos, a map, and a timeline of the day</td></tr>
+        <tr><td>Getting home</td><td>Working back from the last train by hand, which is easy to get wrong</td><td>Works back from the second-to-last train on the official MTA timetable and gives the latest time to leave, with the last train as backup</td></tr>
+        <tr><td>Changes before leaving</td><td>A delay or a weather change means re-checking everything by hand</td><td>Search again in one click (live delay data is a later step)</td></tr>
         <tr><td>Cost</td><td><span class="todo">[TODO (from interviews): how long one plan takes today, and how many trips got dropped because it was too much hassle]</span></td><td>Goal: a doable plan within 5 minutes</td></tr>
       </table>
       </div>
 
       <h3>2. Scope & Explicit Non-Goals</h3>
       <ul>
-        <li><strong>v1 scope:</strong> NYC metro area only, one person planning, hiking day trips reachable by public transit.</li>
-        <li><strong>In Scope (Core Workflow):</strong> from describing a trip to a plan with a verified way home.
+        <li><strong>v1 scope:</strong> one person planning a day trip from NYC by Metro-North or LIRR (hikes, farms, beaches, towns: whatever the keywords ask for).</li>
+        <li><strong>In Scope (Core Workflow):</strong> from a few keywords to plans with a verified way home.
           <ol>
-            <li>You describe the trip (optional); the AI fills in the date and times for you to check</li>
-            <li>You enter your starting station, fitness level, and budget</li>
-            <li><em>Agent</em> produces the plan and a backup, working back from the last train and sunset</li>
-            <li><em>Agent</em> shows the latest time to leave the trail, with the source of every time</li>
+            <li>You type what you want and pick a starting station (or let the browser find the nearest one)</li>
+            <li><em>Agent</em> suggests up to 8 real places that match</li>
+            <li><em>Agent</em> checks each place exists (Wikipedia / OpenStreetMap) and drops the rest</li>
+            <li><em>Agent</em> checks trains there and back on that date (MTA timetable) and drops places you can’t get home from</li>
+            <li>You browse 2–3 options with photos, then open one: map, day timeline, trains home, official website</li>
           </ol>
-          You enter information only once; the agent handles the rest.
+          You type once; the agent handles the rest.
         </li>
         <li><strong>Out of Scope #1: No social features in v1.</strong> No group trips, invite links, matching with strangers, feeds, or chat rooms. Group planning is phase 2.</li>
-        <li><strong>Out of Scope #2: No driving routes, and nothing outside the NYC metro area.</strong> A narrow scope is what keeps the schedule data accurate. The trail list is hand-curated, 15–20 trails.</li>
+        <li><strong>Out of Scope #2: No driving routes, and only Metro-North and LIRR for now.</strong> NJ Transit, buses, and other cities come later. Places are not hand-curated: the agent finds them, and the rules verify them.</li>
         <li><strong>Out of Scope #3: No real-time GPS navigation or ticket booking.</strong> Navigation stays with existing apps; v1 only provides the plan, reminders, and the check-in on the way home.</li>
       </ul>
 
       <h3>Success Criteria (after 4 weeks)</h3>
       <p>At least 3 real users complete a full trip through the product, and every train in their plans can be traced back to a published schedule.</p>
       <ul>
-        <li>☐ 3 users complete “describe trip → enter info → get plan”</li>
+        <li>☐ 3 users complete “type keywords → pick an option → open the plan”</li>
         <li>☐ Every time in a plan has a data source; no times made up by the model</li>
         <li>☐ At least 2 users say “I’d use this again” and answer whether they would pay, and how much</li>
       </ul>
@@ -264,31 +265,32 @@
       <div class="table-wrap">
       <table>
         <tr><th>Risk</th><th>Impact</th><th>Mitigation</th></tr>
-        <tr><td>The AI misreads the trip description (wrong date or time)</td><td>The plan is built on the wrong inputs and the user trusts it</td><td>AI only fills the form; the user sees an “Understood” summary and confirms; invalid values are dropped; train times never come from the AI</td></tr>
-        <tr><td>Schedule data is wrong, or there is a special weekend schedule</td><td>The user misses the train</td><td>Label every plan with the data date and source, and re-check once before departure</td></tr>
-        <tr><td>Users won’t fill in their info</td><td>Few trips actually get planned</td><td>No sign-up, done in under a minute</td></tr>
+        <tr><td>The AI suggests places that don’t exist, or describes things that aren’t there</td><td>The user travels for nothing</td><td>Every place must be found on Wikipedia or OpenStreetMap; facts shown come from those sources; AI-written activities are labeled “AI suggestion”; train times never come from the AI</td></tr>
+        <tr><td>Schedule data is wrong, or there is a special weekend schedule</td><td>The user misses the train</td><td>Use the official MTA GTFS timetable, re-downloaded daily; label it “scheduled, not live”; plan for the second-to-last train and keep the last as backup</td></tr>
+        <tr><td>Opening hours or seasons (e.g. farms in winter)</td><td>The place is closed when the user arrives</td><td>No reliable free source for hours, so every plan links the official website and says to check hours; the AI adds a seasonal caution</td></tr>
         <tr><td>Scope is too big to finish in four weeks</td><td>No prototype to show</td><td>Get one route working end to end first, then expand to 15–20</td></tr>
       </table>
       </div>
 
       <h3>3. How It Works Under the Hood & Riskiest Assumption (Week 2+)</h3>
-      <p><strong>Biggest risk (PRD v2):</strong> the AI misunderstands what the organizer wrote, for example “this Saturday” becomes the wrong date, “after 9” becomes 21:00, or the group size is guessed. If the inputs are wrong, every train time after that is wrong too, even though the timetable rules are correct. (v1’s riskiest assumption, wrong schedule data, is still open and stays in the risk table.)</p>
+      <p><strong>Biggest risk (PRD v2):</strong> the AI misunderstands what the user wrote, for example “this Saturday” becomes the wrong date, “after 9” becomes 21:00, or the group size is guessed. If the inputs are wrong, every train time after that is wrong too, even though the timetable rules are correct. (v1’s riskiest assumption, wrong schedule data, is still open and stays in the risk table.)</p>
       <p><strong>What the Build 4 eval changed (PRD v4):</strong> the AI was not mostly <em>misreading</em> trips. <strong>It often returned nothing usable at all.</strong> In 6 of 10 test cases, the model spent its token budget on hidden “thinking”, cut the JSON off mid-reply, and the organizer saw “not valid JSON”. The biggest risk is now <strong>reliability first, accuracy second</strong>. Notes also became <strong>questions</strong> (“How many people exactly?”) instead of silent blanks, and the AI now asks only about things the user mentioned vaguely, so the warnings stay rare enough that people read them.</p>
-      <p><strong>How Build 2 tests it:</strong></p>
+      <p><strong>Biggest risk now (PRD v5):</strong> the AI <em>invents</em> places or details. Build 2–4 tested the old form-filling AI; the guards below are what the keyword search uses.</p>
+      <p><strong>How it is tested:</strong></p>
       <ul>
-        <li><strong>Human check built in:</strong> the AI never makes the plan. It only pre-fills the form and shows “Understood: date · leave after · home by”. The user fixes anything wrong before clicking Plan.</li>
-        <li><strong>Validation layer:</strong> the server checks every value the AI returns (real date, not in the past; HH:MM times; destination must be a supported route). Bad values are dropped with a visible note instead of reaching the plan. Covered by 4 automated tests with no network.</li>
-        <li><strong>PostHog evidence:</strong> <code>parsed_trip_description</code> records success or failure and which fields were found (never the raw text); <code>planned_trip</code> records whether the description was used. Session replays show whether people edit the AI’s values before planning, which is the signal that it misread them.</li>
-        <li><strong>Next:</strong> pod testing on Nov 17 with real phrasing from classmates, then a 10-case eval (normal, messy, adversarial) in Build 4.</li>
+        <li><strong>Verification built in:</strong> the AI never makes the plan. It only suggests places and activities. A place is kept only if Wikipedia or OpenStreetMap knows it and the MTA timetable gets you there and back with at least 90 minutes on site. Rejected places are listed with the reason.</li>
+        <li><strong>Validation layer:</strong> the server checks every value the AI returns (date in the next 30 days, HH:MM times, at most 8 places, website must be http(s), durations clamped). Covered by 39 automated tests on a fake timetable with no network.</li>
+        <li><strong>PostHog evidence:</strong> <code>searched_trip</code> records how many options passed and failed (never the typed text); <code>opened_plan</code> records which card was opened; <code>used_location</code> records that “Near me” was used (distance only, never coordinates).</li>
+        <li><strong>Next:</strong> rewrite the 10-case eval for keyword search (do suggested places exist, match the keywords, and pass the return check?).</li>
       </ul>
       <p><strong>How the app works:</strong></p>
       <ol>
-        <li>The user types a sentence (e.g. “this Saturday, leave after 9am, home by 7pm”) and clicks <em>Fill from description</em>.</li>
-        <li>The local Python server (standard library only) sends it with today’s date to one LLM call through OpenRouter (<code>anthropic/claude-haiku-5.5</code>), asking for JSON only.</li>
-        <li>The server validates the JSON and returns the fields plus any notes; the page fills the form for the user to check.</li>
-        <li>The user enters station, fitness, and budget, and clicks <em>Plan my trip</em>.</li>
-        <li>A rules-only planner works back from the last train over the timetable in <code>route.json</code>: main train, backup, latest time off the trail, and a warning if the user gets home after the home-by time. Every time shows its source.</li>
-        <li>PostHog records pageviews, clicks, session replays, and named events.</li>
+        <li>The user types keywords (e.g. “this Wednesday, a farm where I can feed animals”), picks a station, and clicks <em>Plan my day</em>.</li>
+        <li>The Python server (standard library only) sends the text with today’s New York date to one LLM call through OpenRouter (<code>anthropic/claude-haiku-5.5</code>), which returns the date and up to 8 candidate places as JSON.</li>
+        <li>Each place is looked up on Wikipedia (coordinates, summary, photo) or OpenStreetMap; unknown places are dropped.</li>
+        <li>The nearest Metro-North / LIRR stations are found, and the official MTA GTFS timetable (downloaded at startup and daily) gives trains there and back on that date, including one change. Walk or taxi time comes from map distance.</li>
+        <li>Rules work back from the second-to-last train: latest time to leave, a suggested train home, and the last train as backup. Places with under 90 minutes on site are dropped.</li>
+        <li>The top 2–3 get Wikimedia Commons photos (author, license, date) and an official website (Wikidata, Wikipedia, OSM, or an AI suggestion that the server checked loads). PostHog records pageviews, clicks, session replays, and named events.</li>
       </ol>
       <p class="meta">API key lives in a local <code>.env</code> file that is git-ignored; setup steps are in AGENTS.md.</p>
 
@@ -324,10 +326,10 @@
 
       <h3>3b. Hosting, Data &amp; Security (PRD v3)</h3>
       <ul>
-        <li><strong>Hosting:</strong> one free Render web service (<code>render.yaml</code>), served over HTTPS. It is the same Python standard-library server as the local version, with no build step. The free tier sleeps when idle, so the first visit can take about 50s.</li>
-        <li><strong>Database: none yet.</strong> Each plan is computed on request and nothing is stored. Next step: remember each user’s preferences in a small database, keyed by an anonymous ID.</li>
+        <li><strong>Hosting:</strong> one free Render web service (<code>render.yaml</code>), served over HTTPS. It is the same Python standard-library server as the local version, with no build step. The free tier sleeps when idle, so the first visit can take about 50s, plus a few seconds to download the MTA timetables.</li>
+        <li><strong>Database: none yet.</strong> Each search is computed on request and nothing is stored. Next step: remember each user’s preferences in a small database, keyed by an anonymous ID.</li>
         <li><strong>Sign-in: none, on purpose.</strong> Anyone can plan a trip without an account.</li>
-        <li><strong>Security:</strong> a per-IP rate limit (10 plans/min; 5 AI calls/min) plus a global cap of 200 AI calls/day so no one can burn the OpenRouter credit. Request bodies are capped at 10 KB with typed validation. Security headers are on, and the API key is kept only in Render's environment settings. Proof: 30 rapid calls give 10 planned and 20 refused with <code>429</code>. Full audit: <a href="https://github.com/building-with-ai-f26/lc5909-starter/blob/main/SECURITY.md">SECURITY.md</a>.</li>
+        <li><strong>Security:</strong> a per-IP rate limit (5 searches/min, one AI call each) plus a global cap of 200 AI calls/day so no one can burn the OpenRouter credit. Request bodies are capped at 10 KB with typed validation. Security headers are on, and the API key is kept only in Render's environment settings. AI-suggested websites are only fetched if they resolve to public addresses. Proof: 30 rapid calls give 5 accepted and 25 refused with <code>429</code>. Full audit: <a href="https://github.com/building-with-ai-f26/lc5909-starter/blob/main/SECURITY.md">SECURITY.md</a>.</li>
         <li><strong>Analytics:</strong> the same PostHog project and session replay run on the live site.</li>
       </ul>
 
@@ -340,8 +342,8 @@
         </div>
         <div class="stat-box">
           <div class="stat-label">Est. Cost Per User Run</div>
-          <div class="stat-value">&lt; $0.0001</div>
-          <p class="meta">One parse ≈ 300 input + 80 output tokens on Claude Haiku 5.5 via OpenRouter ($0.10 / $0.50 per million tokens) ≈ $0.00007. Planning itself is rules-only and free. Estimate, not yet measured.</p>
+          <div class="stat-value">&lt; $0.001</div>
+          <p class="meta">One search ≈ 900 input + 1,500 output tokens on Claude Haiku 5.5 via OpenRouter ($0.10 / $0.50 per million tokens) ≈ $0.0008. Timetables, Wikipedia, OpenStreetMap and Commons are free. Estimate, not yet measured.</p>
         </div>
         <div class="stat-box">
           <div class="stat-label">User Evidence (Analytics from Build 2)</div>
