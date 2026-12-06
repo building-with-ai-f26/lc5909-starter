@@ -97,14 +97,14 @@ class SearchTest(unittest.TestCase):
             setattr(agent.places, k, v)
 
     def run_search(self):
-        suggest = lambda text, today: llm.normalize_search(AI_REPLY, today)
+        suggest = lambda text, today, avoid=None: llm.normalize_search(AI_REPLY, today)
         return agent.search("hike with views", "MNR:1", self.t, now=datetime(2026, 12, 6, 10, 0), suggest=suggest)
 
     def test_only_verified_places_are_recommended(self):
         r = self.run_search()
         self.assertEqual([x["name"] for x in r["results"]], ["Washburn Trail"])
         reasons = {x["name"]: x["reason"] for x in r["rejected"]}
-        self.assertIn("Not found", reasons["Made Up Goat Farm"])
+        self.assertIn("Not found near New York City", reasons["Made Up Goat Farm"])
         self.assertIn("12:00", reasons["Beacon Riverfront"])  # not enough time before the only train home
 
     def test_result_has_sourced_website_photos_and_date(self):
@@ -115,16 +115,76 @@ class SearchTest(unittest.TestCase):
         self.assertEqual(x["plan"]["outbound"]["dep"], "08:00")
 
     def test_same_day_search_skips_trains_that_already_left(self):
-        suggest = lambda text, today: llm.normalize_search(AI_REPLY.replace("2026-12-09", "2026-12-06"), today)
+        suggest = lambda text, today, avoid=None: llm.normalize_search(AI_REPLY.replace("2026-12-09", "2026-12-06"), today)
         t = make_transit()
         r = agent.search("x", "MNR:1", t, now=datetime(2026, 12, 9, 8, 30), day=DAY, suggest=suggest)
         self.assertEqual(r["results"], [])  # 08:00 train is gone
 
     def test_no_date_plans_for_tomorrow_with_note(self):
-        suggest = lambda text, today: llm.normalize_search(AI_REPLY.replace('"2026-12-09"', "null"), today)
+        suggest = lambda text, today, avoid=None: llm.normalize_search(AI_REPLY.replace('"2026-12-09"', "null"), today)
         r = agent.search("x", "MNR:1", self.t, now=datetime(2026, 12, 8, 9, 0), suggest=suggest)
         self.assertEqual(r["date"], "2026-12-09")
         self.assertTrue(any("tomorrow" in n for n in r["notes"]))
+
+
+FAILING_REPLY = json.dumps({"date": "2026-12-09", "earliest_departure": "7:30am", "theme": "Hike", "candidates": [
+    {"name": "Made Up Goat Farm", "town": "Nowhere, NY"},
+    {"name": "Beacon Riverfront", "wikipedia_title": "Beacon Riverfront", "town": "Beacon, NY"},
+]})
+
+
+class FallbackTest(SearchTest):
+    """When nothing passes, the agent asks the AI once more, telling it what failed."""
+
+    def search_with(self, replies, may_retry=lambda: True):
+        calls = []
+
+        def suggest(text, today, avoid=None):
+            calls.append(avoid)
+            return llm.normalize_search(replies[len(calls) - 1], today)
+        r = agent.search("hike", "MNR:1", self.t, now=datetime(2026, 12, 6, 10, 0), suggest=suggest, may_retry=may_retry)
+        return r, calls
+
+    def test_retry_finds_a_reachable_place(self):
+        r, calls = self.search_with([FAILING_REPLY, AI_REPLY])
+        self.assertEqual(len(calls), 2)
+        self.assertIsNone(calls[0])
+        self.assertEqual({a["name"] for a in calls[1]}, {"Made Up Goat Farm", "Beacon Riverfront"})  # AI is told what failed
+        self.assertTrue(r["retried"])
+        self.assertEqual([x["name"] for x in r["results"]], ["Washburn Trail"])
+        self.assertEqual(sorted(x["name"] for x in r["rejected"]), ["Beacon Riverfront", "Made Up Goat Farm"])  # no repeats
+        self.assertTrue(any("different places" in n for n in r["notes"]))
+
+    def test_only_one_retry_then_an_honest_empty_answer(self):
+        r, calls = self.search_with([FAILING_REPLY, FAILING_REPLY])
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(r["results"], [])
+        self.assertTrue(r["retried"])
+        self.assertEqual(len(r["rejected"]), 2)  # the repeated places are not checked twice
+
+    def test_no_retry_when_the_daily_ai_budget_is_used_up(self):
+        r, calls = self.search_with([FAILING_REPLY], may_retry=lambda: False)
+        self.assertEqual(len(calls), 1)
+        self.assertFalse(r["retried"])
+
+    def test_no_retry_when_the_first_try_works(self):
+        r, calls = self.search_with([AI_REPLY])
+        self.assertEqual(len(calls), 1)
+
+    def test_retry_ai_error_keeps_the_first_reasons(self):
+        def suggest(text, today, avoid=None):
+            if avoid:
+                raise llm.LLMError("down")
+            return llm.normalize_search(FAILING_REPLY, today)
+        r = agent.search("hike", "MNR:1", self.t, now=datetime(2026, 12, 6, 10, 0), suggest=suggest)
+        self.assertEqual((r["results"], len(r["rejected"])), ([], 2))
+
+
+class ResolveTest(SearchTest):
+    def test_places_past_the_lookup_limit_are_reported_not_dropped(self):
+        cands = [{"name": f"Farm {i}", "wikipedia_title": None, "town": "X"} for i in range(agent.MAX_OSM_LOOKUPS + 2)]
+        found, missing, skipped = agent.resolve(cands)
+        self.assertEqual((len(found), len(missing), len(skipped)), (0, agent.MAX_OSM_LOOKUPS, 2))
 
 
 class AccessTest(unittest.TestCase):

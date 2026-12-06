@@ -278,7 +278,7 @@
       <p><strong>Biggest risk now (PRD v5):</strong> the AI <em>invents</em> places or details. Build 2–4 tested the old form-filling AI; the guards below are what the keyword search uses.</p>
       <p><strong>How it is tested:</strong></p>
       <ul>
-        <li><strong>Verification built in:</strong> the AI never makes the plan. It only suggests places and activities. A place is kept only if Wikipedia or OpenStreetMap knows it and the MTA timetable gets you there and back with at least 90 minutes on site. Rejected places are listed with the reason.</li>
+        <li><strong>Verification built in:</strong> the AI never makes the plan. It only suggests places and activities. A place is kept only if Wikipedia or OpenStreetMap knows it and the MTA timetable gets you there and back with at least 90 minutes on site. Rejected places are listed with the reason. When nothing passes, the agent retries once with the AI, telling it what failed.</li>
         <li><strong>Validation layer:</strong> the server checks every value the AI returns (date in the next 30 days, HH:MM times, at most 8 places, website must be http(s), durations clamped). Covered by 39 automated tests on a fake timetable with no network.</li>
         <li><strong>PostHog evidence:</strong> <code>searched_trip</code> records how many options passed and failed (never the typed text); <code>opened_plan</code> records which card was opened; <code>used_location</code> records that “Near me” was used (distance only, never coordinates).</li>
         <li><strong>Next:</strong> rewrite the 10-case eval for keyword search (do suggested places exist, match the keywords, and pass the return check?).</li>
@@ -290,6 +290,7 @@
         <li>Each place is looked up on Wikipedia (coordinates, summary, photo) or OpenStreetMap; unknown places are dropped.</li>
         <li>The nearest Metro-North / LIRR stations are found, and the official MTA GTFS timetable (downloaded at startup and daily) gives trains there and back on that date, including one change. Walk or taxi time comes from map distance.</li>
         <li>Rules work back from the second-to-last train: latest time to leave, a suggested train home, and the last train as backup. Places with under 90 minutes on site are dropped.</li>
+        <li>If no place passes, the server makes one more AI call that lists what failed and why, and asks for different places near a station. If those fail too, the page says so honestly, shows every reason, and offers one-click fixes (next day, another station, change the words). It never shows a trip it could not verify.</li>
         <li>The top 2–3 get Wikimedia Commons photos (author, license, date) and an official website (Wikidata, Wikipedia, OSM, or an AI suggestion that the server checked loads). PostHog records pageviews, clicks, session replays, and named events.</li>
       </ol>
       <p class="meta">API key lives in a local <code>.env</code> file that is git-ignored; setup steps are in AGENTS.md.</p>
@@ -329,7 +330,7 @@
         <li><strong>Hosting:</strong> one free Render web service (<code>render.yaml</code>), served over HTTPS. It is the same Python standard-library server as the local version, with no build step. The free tier sleeps when idle, so the first visit can take about 50s, plus a few seconds to download the MTA timetables.</li>
         <li><strong>Database: none yet.</strong> Each search is computed on request and nothing is stored. Next step: remember each user’s preferences in a small database, keyed by an anonymous ID.</li>
         <li><strong>Sign-in: none, on purpose.</strong> Anyone can plan a trip without an account.</li>
-        <li><strong>Security:</strong> a per-IP rate limit (5 searches/min, one AI call each) plus a global cap of 200 AI calls/day so no one can burn the OpenRouter credit. Request bodies are capped at 10 KB with typed validation. Security headers are on, and the API key is kept only in Render's environment settings. AI-suggested websites are only fetched if they resolve to public addresses. Proof: 30 rapid calls give 5 accepted and 25 refused with <code>429</code>. Full audit: <a href="https://github.com/building-with-ai-f26/lc5909-starter/blob/main/SECURITY.md">SECURITY.md</a>.</li>
+        <li><strong>Security:</strong> a per-IP rate limit (5 searches/min, one AI call each) plus a global cap of 200 AI calls/day (the one fallback retry counts too) so no one can burn the OpenRouter credit. Request bodies are capped at 10 KB with typed validation. Security headers are on, and the API key is kept only in Render's environment settings. AI-suggested websites are only fetched if they resolve to public addresses. Proof: 30 rapid calls give 5 accepted and 25 refused with <code>429</code>. Full audit: <a href="https://github.com/building-with-ai-f26/lc5909-starter/blob/main/SECURITY.md">SECURITY.md</a>.</li>
         <li><strong>Analytics:</strong> the same PostHog project and session replay run on the live site.</li>
       </ul>
 

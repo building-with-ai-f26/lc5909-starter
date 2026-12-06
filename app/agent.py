@@ -5,6 +5,8 @@
   3. plan_trip()            nearest Metro-North / LIRR station, trains there and back on that
                             date, and the latest time to leave; no way home = dropped
   4. photos + website       Wikimedia Commons photos, an official website that really loads
+  5. fallback               if nothing passes, ask the AI once more for different places,
+                            telling it what failed and why; if that fails too, say so honestly
 
 Rules decide every time; the AI only picks places and suggests activities.
 """
@@ -61,7 +63,8 @@ def plan_trip(transit, day, origin_id, place, visit_minutes, earliest):
     """Best plan to one place, or {"ok": False, "reason": ...}."""
     stations = transit.nearest(place["lat"], place["lon"], limit=3, max_km=TAXI_MAX_KM)
     if not stations:
-        return {"ok": False, "reason": f"No Metro-North or LIRR station within {TAXI_MAX_KM} km."}
+        return {"ok": False, "reason": f"Too far from the trains: no Metro-North or LIRR station within {TAXI_MAX_KM} km, "
+                                       "so you can't get there without a car."}
     best, reason = None, "No train runs there and back that day."
     for st in stations:
         start, note = transit.start_for(origin_id, st["agency"])
@@ -127,7 +130,7 @@ def timeline(plan, cand, source):
 
 
 def resolve(cands):
-    """Attach coordinates and facts. Returns (found, names that could not be found)."""
+    """Attach coordinates and facts. Returns (found, names not found, names not checked)."""
     try:
         wiki = places.wikipedia([c["wikipedia_title"] for c in cands if c["wikipedia_title"]])
     except Exception:  # network trouble: fall back to OpenStreetMap only
@@ -136,7 +139,7 @@ def resolve(cands):
         sites = places.wikidata_websites([w["wikidata"] for w in wiki.values()])
     except Exception:
         sites = {}
-    found, missing, osm_left = [], [], MAX_OSM_LOOKUPS
+    found, missing, skipped, osm_left = [], [], [], MAX_OSM_LOOKUPS
     for c in cands:
         w = wiki.get(c["wikipedia_title"]) if c["wikipedia_title"] else None
         if w:  # found on Wikipedia
@@ -148,7 +151,8 @@ def resolve(cands):
                 "website_source": "Wikidata" if site else ("Wikipedia" if w["infobox_website"] else None),
             }))
             continue
-        if osm_left <= 0:  # no Wikipedia match: try OpenStreetMap
+        if osm_left <= 0:  # no Wikipedia match and no OpenStreetMap lookups left: say so, don't drop it silently
+            skipped.append(c["name"])
             continue
         osm_left -= 1
         try:
@@ -163,7 +167,7 @@ def resolve(cands):
                 "osm_url": o["osm_url"], "lead_file": None, "found_on": "OpenStreetMap",
                 "website": o["website"], "website_source": "OpenStreetMap" if o["website"] else None,
             }))
-    return found, missing
+    return found, missing, skipped
 
 
 def enrich(c):
@@ -177,11 +181,39 @@ def enrich(c):
     return c
 
 
-def search(text, origin_id, transit, now=None, day=None, suggest=None):
-    """Run the whole agent. Returns {"results": [...], "rejected": [...], ...}."""
+NOT_FOUND = "Not found near New York City on Wikipedia or OpenStreetMap, so not recommended."
+NOT_CHECKED = "Not checked: no Wikipedia article, and the OpenStreetMap lookup limit for one search was reached."
+
+
+def check(cands, transit, day, origin_id, earliest, source, room):
+    """Verify candidates and plan each one. Returns (results, rejected); at most `room` results."""
+    results, rejected = [], []
+    found, missing, skipped = resolve(cands)
+    for c in found:
+        if len(results) >= room:
+            break
+        plan = plan_trip(transit, day, origin_id, c["place"], c["visit_minutes"], earliest)
+        if not plan["ok"]:
+            rejected.append({"name": c["name"], "reason": plan["reason"]})
+            continue
+        plan["timeline"] = timeline(plan, c, source)
+        feed = transit.feeds[plan["station"]["agency"]]
+        plan["schedule_url"], plan["railroad"] = feed.schedule_url, feed.name
+        results.append(dict(c, plan=plan))
+    rejected += [{"name": n, "reason": NOT_FOUND} for n in missing]
+    rejected += [{"name": n, "reason": NOT_CHECKED} for n in skipped]
+    return results, rejected
+
+
+def search(text, origin_id, transit, now=None, day=None, suggest=None, may_retry=lambda: True):
+    """Run the whole agent. Returns {"results": [...], "rejected": [...], ...}.
+
+    may_retry() is asked before the second AI call (the server passes its daily AI budget).
+    """
     now = now or now_ny()
     today = now.date()
-    s = (suggest or llm.suggest_places)(text, today)
+    suggest = suggest or llm.suggest_places
+    s = suggest(text, today)
     notes = list(s["notes"])
     if day is None:
         if s["date"]:
@@ -196,7 +228,7 @@ def search(text, origin_id, transit, now=None, day=None, suggest=None):
     origin = transit.stop(origin_id)
     base = {"date": day.isoformat(), "date_label": day.strftime("%A, %b %-d"), "theme": s["theme"],
             "earliest_departure": earliest, "origin": origin["name"] if origin else None,
-            "follow_up": s["follow_up"], "notes": notes, "results": [], "rejected": []}
+            "follow_up": s["follow_up"], "notes": notes, "results": [], "rejected": [], "retried": False}
     if not s["candidates"]:
         return base
     if not any(f.covers(day) for f in transit.feeds.values()):
@@ -204,21 +236,23 @@ def search(text, origin_id, transit, now=None, day=None, suggest=None):
         return base
 
     source = f"MTA GTFS timetable, downloaded {transit.loaded_on} (scheduled times, not live)"
-    results = []
-    found, missing = resolve(s["candidates"])
-    for c in found:
-        plan = plan_trip(transit, day, origin_id, c["place"], c["visit_minutes"], earliest)
-        if not plan["ok"]:
-            base["rejected"].append({"name": c["name"], "reason": plan["reason"]})
-            continue
-        plan["timeline"] = timeline(plan, c, source)
-        feed = transit.feeds[plan["station"]["agency"]]
-        plan["schedule_url"], plan["railroad"] = feed.schedule_url, feed.name
-        results.append(dict(c, plan=plan))
-        if len(results) >= MAX_RESULTS:
-            break
-    base["rejected"] += [{"name": n, "reason": "Not found on Wikipedia or OpenStreetMap, so not recommended."}
-                         for n in missing]
+    results, rejected = check(s["candidates"], transit, day, origin_id, earliest, source, MAX_RESULTS)
+
+    if not results and rejected and may_retry():
+        # Fallback: one more AI call that knows what failed, so it can pick reachable places instead.
+        base["retried"] = True
+        try:
+            s2 = suggest(text, today, avoid=rejected)
+        except llm.LLMError:
+            s2 = {"candidates": []}
+        seen = {c["name"].lower() for c in s["candidates"]}
+        fresh = [c for c in s2["candidates"] if c["name"].lower() not in seen]
+        more, rejected2 = check(fresh, transit, day, origin_id, earliest, source, MAX_RESULTS)
+        results, rejected = more, rejected + rejected2
+        if results:
+            notes.append("The first ideas could not be reached by train that day, so I asked the AI for different places.")
+
+    base["rejected"] = rejected
     with ThreadPoolExecutor(max_workers=3) as ex:
         base["results"] = list(ex.map(enrich, results))
     base["source"] = source

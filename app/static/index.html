@@ -58,6 +58,7 @@
     .clock .t { font-size:22px; font-weight:800; color:var(--accent); }
     details.rej { margin-top:16px; font-size:14px; }
     details.rej li { margin:4px 0; }
+    .fixes { display:flex; flex-wrap:wrap; gap:8px; margin:10px 0; }
 
     .detail { background:var(--card); border:1px solid var(--border); border-radius:16px; padding:18px; margin-top:20px; }
     .gallery { display:grid; grid-template-columns:2fr 1fr 1fr; grid-auto-rows:150px; gap:6px; border-radius:12px; overflow:hidden; }
@@ -186,12 +187,26 @@ function renderResults(r) {
   const head = r.results.length
     ? `<h2>${r.results.length} trip${r.results.length > 1 ? "s" : ""} for ${esc(r.date_label)}${r.theme ? " · " + esc(r.theme) : ""}</h2>
        <p class="muted">From ${esc(r.origin)} · leaving after ${esc(r.earliest_departure)} · every option has a verified train home (scheduled times, not live).</p>`
-    : `<h2>No trip I could verify for ${esc(r.date_label)}</h2><p class="muted">Try other keywords, another day, or an earlier start.</p>`;
+    : `<h2>No trip I could verify for ${esc(r.date_label)}</h2>
+       <p class="muted">${r.retried ? "I checked the AI's ideas, then asked it for different places, but" : "I checked the AI's ideas, but"} none can be reached by train and back that day. I won't show a trip I can't verify; the reasons are below.</p>
+       <div class="fixes">
+         <button class="chip" type="button" id="fixDay">Try the next day</button>
+         <button class="chip" type="button" id="fixStation">Start from another station</button>
+         <button class="chip" type="button" id="fixWords">Change my words</button>
+       </div>`;
   $("status").innerHTML = head + r.notes.map((n) => `<p class="note">${esc(n)}</p>`).join("") +
     r.follow_up.map((q) => `<p class="note">❓ ${esc(q)} <span class="muted">Add it to your request and search again.</span></p>`).join("");
   $("results").innerHTML = `<div class="cards">${r.results.map((x, i) => card(x, i)).join("")}</div>` +
-    (r.rejected.length ? `<details class="rej"><summary>Also checked, not recommended (${r.rejected.length})</summary><ul>${r.rejected.map((x) => `<li><b>${esc(x.name)}</b>: ${esc(x.reason)}</li>`).join("")}</ul></details>` : "");
+    (r.rejected.length ? `<details class="rej"${r.results.length ? "" : " open"}><summary>Also checked, not recommended (${r.rejected.length})</summary><ul>${r.rejected.map((x) => `<li><b>${esc(x.name)}</b>: ${esc(x.reason)}</li>`).join("")}</ul></details>` : "");
   document.querySelectorAll(".card").forEach((el) => el.onclick = () => openPlan(+el.dataset.i));
+  if (!r.results.length) {
+    $("fixDay").onclick = () => {
+      const d = new Date(r.date + "T12:00:00"); d.setDate(d.getDate() + 1);
+      $("date").value = d.toISOString().slice(0, 10); $("go").click();
+    };
+    $("fixStation").onclick = () => { $("origin").scrollIntoView({ block: "center" }); $("origin").focus(); };
+    $("fixWords").onclick = () => { $("q").focus(); $("q").select(); };
+  }
 }
 
 function card(x, i) {

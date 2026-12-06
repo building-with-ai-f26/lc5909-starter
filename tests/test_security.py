@@ -35,7 +35,7 @@ class SecurityTest(unittest.TestCase):
         cls.httpd = ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
         cls.base = f"http://127.0.0.1:{cls.httpd.server_address[1]}"
         cls._real_search = server.agent.search
-        server.agent.search = lambda text, origin, t, day=None: {"results": [], "rejected": []}  # no network, no cost
+        server.agent.search = lambda text, origin, t, day=None, may_retry=None: {"results": [], "rejected": []}  # no network, no cost
         server.TRANSIT["data"] = make_transit()
         threading.Thread(target=cls.httpd.serve_forever, daemon=True).start()
 

@@ -5,7 +5,7 @@
 ## What the app holds
 - **No database, no sign-in, nothing stored.** Since Dec 6 the app plans for one person: `/api/plan` takes a starting station, a fitness level, a budget number, and two times, returns a plan, and keeps nothing. **No names, emails, phone numbers, passwords, or payment data.**
 - **Access model:** there are no trips or links any more. The group trip endpoints (`/api/trips`, `/join`, `/delay`) and the simulated delay feed were removed.
-- **Dec 6 search flow:** `/api/search` takes up to 500 characters of text, a station ID, and an optional date. It makes one AI call and then calls public, keyless APIs (MTA GTFS, Wikipedia, Wikidata, OpenStreetMap Nominatim, Wikimedia Commons) with a generic User-Agent that names no person. The browser's location (the **Near me** button) is used only in the browser to pick the nearest station and is never sent to the server.
+- **Dec 6 search flow:** `/api/search` takes up to 500 characters of text, a station ID, and an optional date. It makes one AI call (two if nothing passes the checks: the fallback retry also counts against the 200/day cap, and is skipped once the cap is reached) and then calls public, keyless APIs (MTA GTFS, Wikipedia, Wikidata, OpenStreetMap Nominatim, Wikimedia Commons) with a generic User-Agent that names no person. The browser's location (the **Near me** button) is used only in the browser to pick the nearest station and is never sent to the server.
 - **Only secret:** `OPENROUTER_API_KEY`. It lives in `.env` locally and in Render's environment settings in production.
 
 Because there is no database, the proof test is **"the rate limit stops 30 calls"**.

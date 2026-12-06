@@ -159,7 +159,7 @@ class Handler(BaseHTTPRequestHandler):
             if not parse_budget_left():
                 return self._send(429, {"error": "Daily AI limit reached. Try again tomorrow."})
             try:
-                return self._send(200, agent.search(text, origin, t, day=day))
+                return self._send(200, agent.search(text, origin, t, day=day, may_retry=parse_budget_left))
             except llm.LLMError as e:
                 status = 503 if "OPENROUTER_API_KEY" in str(e) else 502
                 return self._send(status, {"error": str(e)})

@@ -74,6 +74,12 @@ class NormalizeSearchTest(unittest.TestCase):
         with self.assertRaises(llm.LLMError):
             llm.normalize_search("Sure! Go to a farm.", TODAY)
 
+    def test_retry_message_lists_what_failed(self):
+        msg = llm.retry_message("farm animals", [{"name": "Mohonk", "reason": "Too far from the trains"}])
+        self.assertTrue(msg.startswith("farm animals"))
+        self.assertIn("- Mohonk: Too far from the trains", msg)
+        self.assertIn("DIFFERENT", msg)
+
     def test_am_pm_times(self):
         self.assertEqual(llm.to_24h("7:30 PM"), "19:30")
         self.assertEqual(llm.to_24h("12am"), "00:00")
