@@ -17,6 +17,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "app"))
 
 import server  # noqa: E402
 
+PLAN = {"station": "Grand Central", "fitness": "moderate", "budget": 40}
+
 
 def post(base, path, body, raw=None):
     data = raw if raw is not None else json.dumps(body).encode()
@@ -46,9 +48,9 @@ class SecurityTest(unittest.TestCase):
     def setUp(self):
         server.HITS.clear()
 
-    def test_30_create_calls_hit_rate_limit(self):
-        codes = [post(self.base, "/api/trips", {"title": "burst"}) for _ in range(30)]
-        self.assertEqual(codes[:10], [201] * 10)
+    def test_30_plan_calls_hit_rate_limit(self):
+        codes = [post(self.base, "/api/plan", PLAN) for _ in range(30)]
+        self.assertEqual(codes[:10], [200] * 10)
         self.assertEqual(codes[10:], [429] * 20)
 
     def test_30_ai_parse_calls_hit_rate_limit(self):
@@ -56,11 +58,16 @@ class SecurityTest(unittest.TestCase):
         self.assertEqual(codes.count(429), 25)  # only 5 reach the LLM code path
 
     def test_oversized_and_non_object_bodies_refused(self):
-        self.assertEqual(post(self.base, "/api/trips", None, raw=b"x" * 20_000), 400)
-        self.assertEqual(post(self.base, "/api/trips", [1, 2]), 400)
+        self.assertEqual(post(self.base, "/api/plan", None, raw=b"x" * 20_000), 400)
+        self.assertEqual(post(self.base, "/api/plan", [1, 2]), 400)
 
-    def test_unknown_trip_is_404(self):
-        self.assertEqual(post(self.base, "/api/trips/not-a-real-id/join", {}), 404)
+    def test_bad_plan_fields_refused(self):
+        self.assertEqual(post(self.base, "/api/plan", dict(PLAN, station="Mars")), 400)
+        self.assertEqual(post(self.base, "/api/plan", dict(PLAN, budget=-5)), 400)
+
+    def test_removed_group_endpoints_are_404(self):
+        self.assertEqual(post(self.base, "/api/trips", {"title": "x"}), 404)
+        self.assertEqual(post(self.base, "/api/trips/some-id/join", {}), 404)
 
 
 if __name__ == "__main__":

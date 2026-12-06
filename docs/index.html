@@ -169,7 +169,7 @@
     <header>
       <span class="eyebrow">NYU Stern · Building with AI · Fall 2026</span>
       <h1>TrailTrain</h1>
-      <p class="tagline">Helps friend groups in New York without a car turn “where should we go this weekend?” into a doable plan that gets everyone home before the last train.</p>
+      <p class="tagline">Helps people in New York without a car turn “where should I go this weekend?” into a doable plan that gets them home before the last train.</p>
       <div class="cta-row">
         <a class="btn" href="#live-demo" onclick="window.posthog && posthog.capture('clicked_try_product')">See the Product →</a>
         <a class="btn btn-secondary" href="#prd">Read the Living PRD</a>
@@ -199,13 +199,13 @@
           <figcaption class="meta">Plan after the delay: the main plan moved to the next train, the delayed train became the backup, and every time shows its source.</figcaption>
         </figure>
       </div>
-      <p><strong>The prototype only needs to prove one thing:</strong> a real group trip can go from creation to a plan, and re-plan automatically when there is a delay. The four screens to capture:</p>
+      <p><strong>The prototype only needs to prove one thing:</strong> every recommended trip has a verified way home. The screens to capture:</p>
       <ol>
-        <li>Create a trip: pick a destination and date, get an invite link</li>
-        <li>In a second browser window: a friend opens the link and enters their starting station, fitness level, and budget</li>
-        <li>Plan page: trains, meeting point, the last-train countdown, and a backup option</li>
-        <li>Click “Simulate delay”: the plan updates on its own and shows a notification to everyone</li>
+        <li>Describe the trip in one sentence (optional); the AI fills in the date and times</li>
+        <li>Enter your starting station, fitness level, and budget</li>
+        <li>Plan: trains, the latest time to leave the trail, and a backup option, each with its source</li>
       </ol>
+      <p class="meta">Dec 6: the screenshots above show the earlier group version (invite link, join form, simulated delay). Those features were removed; group planning moves to phase 2.</p>
       <p class="meta">The app runs locally through Week 4. The cloud URL and 2-minute video come in Build 5.</p>
     </section>
 
@@ -214,62 +214,59 @@
       <h2>Living PRD (Product Requirements Document)</h2>
       <p class="meta">Updated every week as we test with real users and learn what works.</p>
 
-      <p class="meta">PRD v4 · Nov 29, 2026 · Emily Chen (v3: Nov 23 · v2: Nov 16 · v1: Nov 10)</p>
+      <p class="meta">PRD v5 · Dec 6, 2026 · Emily Chen (v4: Nov 29 · v3: Nov 23 · v2: Nov 16 · v1: Nov 10)</p>
 
       <h3>0. The Problem</h3>
-      <p>Outdoor apps assume you drive. People without a car have to piece together transit schedules, weather, sunset, and the trip home on their own. Coordinating a group is even harder, so they often just don’t go.</p>
-      <p><strong>Why an agent, not a regular app:</strong> it keeps watching for delays and weather, and re-plans automatically when something changes, instead of handing out a route once.</p>
+      <p>Outdoor apps assume you drive. People without a car have to piece together transit schedules, weather, sunset, and the trip home on their own. General-purpose AI often recommends places with no usable transit, or where you would miss the last train, so they often just don’t go.</p>
+      <p><strong>Why an agent, not a regular app:</strong> it checks the way home before it recommends anything, and works out the latest time you can leave the trail, instead of handing out a list of places.</p>
 
       <h3>1. Target User & The Job to Be Done</h3>
-      <p><strong>Who is this for?</strong> The first users are <strong>organizers</strong>: people who live in New York, don’t have a car, want to get outdoors once or twice a month, and usually bring 2–4 friends. I can reach them through my friends, classmate group chats, and the hiking and ski communities I know. Organizers pay; invited friends join through the link with no sign-up and don’t pay.</p>
-      <p><strong>Reachability test:</strong> book 20-minute calls with 5 organizers within 48 hours and ask each one: “The last time you organized a group trip, which step was the biggest hassle?” If I can’t, narrow the user group further. <span class="todo">[TODO: interview progress _/5]</span></p>
-      <p><strong>Before → After:</strong> Today the organizer switches back and forth between several tools. With the product, the organizer sends one link and the agent does the rest.</p>
+      <p><strong>Who is this for?</strong> People who live in New York, don’t have a car (or don’t want to drive that day), and want to get outdoors once or twice a month. I can reach them through my friends, classmate group chats, and the hiking and ski communities I know. v1 plans for one person; planning for a group of friends is phase 2.</p>
+      <p><strong>Reachability test:</strong> book 20-minute calls with 5 car-free hikers within 48 hours and ask each one: “The last time you planned a day trip without a car, which step was the biggest hassle?” If I can’t, narrow the user group further. <span class="todo">[TODO: interview progress _/5]</span></p>
+      <p><strong>Before → After:</strong> Today you switch back and forth between several tools. With the product, you enter your trip once and the agent works out the trains and the way home.</p>
       <div class="table-wrap">
       <table>
         <tr><th>Step</th><th>Before (today)</th><th>After (with the product)</th></tr>
         <tr><td>Pick a destination</td><td>Outdoor apps assume driving; you have to check yourself whether transit gets you there</td><td>Only recommends trails reachable by public transit</td></tr>
-        <tr><td>Coordinate departure</td><td>Asking over and over in the group chat who is leaving from where and when they’ll arrive</td><td>Each friend enters their starting station once through the link; the agent works out trains and a meeting point that work for everyone</td></tr>
+        <tr><td>Plan departure</td><td>Reading timetables to find a train that leaves late enough but still leaves time to hike</td><td>Enter your starting station and earliest departure once; the agent picks a train and a backup</td></tr>
         <tr><td>Getting home</td><td>Working back from the last train by hand, which is easy to get wrong</td><td>Works back from the last train automatically and gives the latest time to leave the trail</td></tr>
-        <tr><td>Changes before leaving</td><td>Delay or weather change means scrambling in the group chat</td><td>The agent monitors, re-plans, and notifies everyone</td></tr>
-        <tr><td>Cost</td><td><span class="todo">[TODO (from interviews): how long one plan takes today, and how many trips got dropped because it was too much hassle]</span></td><td>Goal: the organizer sends a doable plan within 5 minutes</td></tr>
+        <tr><td>Changes before leaving</td><td>A delay or a weather change means re-checking everything by hand</td><td>Re-plan in one click (real-time data is a later step)</td></tr>
+        <tr><td>Cost</td><td><span class="todo">[TODO (from interviews): how long one plan takes today, and how many trips got dropped because it was too much hassle]</span></td><td>Goal: a doable plan within 5 minutes</td></tr>
       </table>
       </div>
 
       <h3>2. Scope & Explicit Non-Goals</h3>
       <ul>
-        <li><strong>v1 scope:</strong> NYC metro area only, groups of friends only, hiking and ski day trips reachable by public transit.</li>
-        <li><strong>In Scope (Core Workflow):</strong> from creating a trip to a plan, then automatic re-planning when something changes.
+        <li><strong>v1 scope:</strong> NYC metro area only, one person planning, hiking day trips reachable by public transit.</li>
+        <li><strong>In Scope (Core Workflow):</strong> from describing a trip to a plan with a verified way home.
           <ol>
-            <li>Organizer creates the trip and gets an invite link</li>
-            <li>Friends enter their info: starting station, fitness level, budget</li>
-            <li><em>Agent</em> merges everyone’s constraints</li>
-            <li><em>Agent</em> produces the plan and a backup, working back from the last train</li>
-            <li><em>Agent</em> monitors delays and weather (in the prototype, a “Simulate delay” button stands in for real data)</li>
-            <li>Decision: something changed → back to step 3, re-plan and notify everyone; nothing changed → continue</li>
-            <li>Check-in on the way home with a safety buddy → post-trip feedback and trail conditions (only if time allows; not part of the main line)</li>
+            <li>You describe the trip (optional); the AI fills in the date and times for you to check</li>
+            <li>You enter your starting station, fitness level, and budget</li>
+            <li><em>Agent</em> produces the plan and a backup, working back from the last train and sunset</li>
+            <li><em>Agent</em> shows the latest time to leave the trail, with the source of every time</li>
           </ol>
-          The organizer and each friend enter information only once; the agent handles the rest.
+          You enter information only once; the agent handles the rest.
         </li>
-        <li><strong>Out of Scope #1: No matching with strangers, no feed, no chat rooms.</strong> Cold start is hard, and strangers hiking together raises safety liability. v1 only serves existing friend groups.</li>
+        <li><strong>Out of Scope #1: No social features in v1.</strong> No group trips, invite links, matching with strangers, feeds, or chat rooms. Group planning is phase 2.</li>
         <li><strong>Out of Scope #2: No driving routes, and nothing outside the NYC metro area.</strong> A narrow scope is what keeps the schedule data accurate. The trail list is hand-curated, 15–20 trails.</li>
         <li><strong>Out of Scope #3: No real-time GPS navigation or ticket booking.</strong> Navigation stays with existing apps; v1 only provides the plan, reminders, and the check-in on the way home.</li>
       </ul>
 
       <h3>Success Criteria (after 4 weeks)</h3>
-      <p>At least 3 real friend groups complete a full trip through the product, and every train in their plans can be traced back to a published schedule.</p>
+      <p>At least 3 real users complete a full trip through the product, and every train in their plans can be traced back to a published schedule.</p>
       <ul>
-        <li>☐ 3 friend groups complete “create trip → enter info → get plan”</li>
+        <li>☐ 3 users complete “describe trip → enter info → get plan”</li>
         <li>☐ Every time in a plan has a data source; no times made up by the model</li>
-        <li>☐ At least 2 organizers say “I’d use this again” and answer whether they would pay, and how much</li>
+        <li>☐ At least 2 users say “I’d use this again” and answer whether they would pay, and how much</li>
       </ul>
 
       <h3>Risks</h3>
       <div class="table-wrap">
       <table>
         <tr><th>Risk</th><th>Impact</th><th>Mitigation</th></tr>
-        <tr><td>The AI misreads the trip description (wrong date, time, or group size)</td><td>The plan is built on the wrong inputs and the group trusts it</td><td>AI only fills the form; the organizer sees an “Understood” summary and confirms; invalid values are dropped; train times never come from the AI</td></tr>
-        <tr><td>Schedule data is wrong, or there is a special weekend schedule</td><td>The group misses the train</td><td>Label every plan with the data date and source, and re-check once before departure</td></tr>
-        <tr><td>Friends won’t open the link and fill in their info</td><td>Few trips actually get organized</td><td>No sign-up, done in under a minute</td></tr>
+        <tr><td>The AI misreads the trip description (wrong date or time)</td><td>The plan is built on the wrong inputs and the user trusts it</td><td>AI only fills the form; the user sees an “Understood” summary and confirms; invalid values are dropped; train times never come from the AI</td></tr>
+        <tr><td>Schedule data is wrong, or there is a special weekend schedule</td><td>The user misses the train</td><td>Label every plan with the data date and source, and re-check once before departure</td></tr>
+        <tr><td>Users won’t fill in their info</td><td>Few trips actually get planned</td><td>No sign-up, done in under a minute</td></tr>
         <tr><td>Scope is too big to finish in four weeks</td><td>No prototype to show</td><td>Get one route working end to end first, then expand to 15–20</td></tr>
       </table>
       </div>
@@ -279,19 +276,19 @@
       <p><strong>What the Build 4 eval changed (PRD v4):</strong> the AI was not mostly <em>misreading</em> trips. <strong>It often returned nothing usable at all.</strong> In 6 of 10 test cases, the model spent its token budget on hidden “thinking”, cut the JSON off mid-reply, and the organizer saw “not valid JSON”. The biggest risk is now <strong>reliability first, accuracy second</strong>. Notes also became <strong>questions</strong> (“How many people exactly?”) instead of silent blanks, and the AI now asks only about things the user mentioned vaguely, so the warnings stay rare enough that people read them.</p>
       <p><strong>How Build 2 tests it:</strong></p>
       <ul>
-        <li><strong>Human check built in:</strong> the AI never creates the trip. It only pre-fills the form and shows “Understood: date · leave after · people · home by”. The organizer fixes anything wrong before clicking Create.</li>
-        <li><strong>Validation layer:</strong> the server checks every value the AI returns (real date, not in the past; HH:MM times; group size 1–30; destination must be a supported route). Bad values are dropped with a visible note instead of reaching the plan. Covered by 4 automated tests with no network.</li>
-        <li><strong>PostHog evidence:</strong> <code>parsed_trip_description</code> records success or failure and which fields were found (never the raw text); <code>created_trip</code> records whether the description was used. Session replays show whether people edit the AI’s values before creating the trip, which is the signal that it misread them.</li>
+        <li><strong>Human check built in:</strong> the AI never makes the plan. It only pre-fills the form and shows “Understood: date · leave after · home by”. The user fixes anything wrong before clicking Plan.</li>
+        <li><strong>Validation layer:</strong> the server checks every value the AI returns (real date, not in the past; HH:MM times; destination must be a supported route). Bad values are dropped with a visible note instead of reaching the plan. Covered by 4 automated tests with no network.</li>
+        <li><strong>PostHog evidence:</strong> <code>parsed_trip_description</code> records success or failure and which fields were found (never the raw text); <code>planned_trip</code> records whether the description was used. Session replays show whether people edit the AI’s values before planning, which is the signal that it misread them.</li>
         <li><strong>Next:</strong> pod testing on Nov 17 with real phrasing from classmates, then a 10-case eval (normal, messy, adversarial) in Build 4.</li>
       </ul>
       <p><strong>How the app works:</strong></p>
       <ol>
-        <li>Organizer types a sentence (e.g. “4 of us this Saturday, leave after 9am, home by 7pm”) and clicks <em>Fill from description</em>.</li>
+        <li>The user types a sentence (e.g. “this Saturday, leave after 9am, home by 7pm”) and clicks <em>Fill from description</em>.</li>
         <li>The local Python server (standard library only) sends it with today’s date to one LLM call through OpenRouter (<code>anthropic/claude-haiku-5.5</code>), asking for JSON only.</li>
-        <li>The server validates the JSON and returns the fields plus any notes; the page fills the form for the organizer to check.</li>
-        <li>Organizer creates the trip and shares the link; friends enter station, fitness, and budget once.</li>
-        <li>A rules-only planner works back from the last train over the timetable in <code>route.json</code>: main train, backup, latest time off the trail, and a warning if someone gets home after the home-by time. Every time shows its source.</li>
-        <li>“Simulate delay” re-runs the planner and notifies everyone. PostHog records pageviews, clicks, session replays, and four named events.</li>
+        <li>The server validates the JSON and returns the fields plus any notes; the page fills the form for the user to check.</li>
+        <li>The user enters station, fitness, and budget, and clicks <em>Plan my trip</em>.</li>
+        <li>A rules-only planner works back from the last train over the timetable in <code>route.json</code>: main train, backup, latest time off the trail, and a warning if the user gets home after the home-by time. Every time shows its source.</li>
+        <li>PostHog records pageviews, clicks, session replays, and named events.</li>
       </ol>
       <p class="meta">API key lives in a local <code>.env</code> file that is git-ignored; setup steps are in AGENTS.md.</p>
 
@@ -312,7 +309,7 @@
         <tr><td><strong>After</strong> (fix 2: ask only about vague details; “3 ppl” means 3)</td><td>10/10</td><td>10/10</td><td>9/10</td><td>10/10</td><td><strong>39/40</strong></td></tr>
       </table>
       </div>
-      <p class="meta">Full outputs: <a href="https://github.com/building-with-ai-f26/lc5909-starter/tree/main/evals/results-before.md">before</a> · <a href="https://github.com/building-with-ai-f26/lc5909-starter/tree/main/evals/results-after-v1.md">fix 1</a> · <a href="https://github.com/building-with-ai-f26/lc5909-starter/tree/main/evals/results-after.md">after</a>. One run per stage at temperature 0 on Claude Haiku 5.5. The remaining miss: N4 never mentioned a departure time, but the AI still asked about one.</p>
+      <p class="meta">Full outputs: <a href="https://github.com/building-with-ai-f26/lc5909-starter/tree/main/evals/results-before.md">before</a> · <a href="https://github.com/building-with-ai-f26/lc5909-starter/tree/main/evals/results-after-v1.md">fix 1</a> · <a href="https://github.com/building-with-ai-f26/lc5909-starter/tree/main/evals/results-after.md">after</a>. One run per stage at temperature 0 on Claude Haiku 5.5. The remaining miss: N4 never mentioned a departure time, but the AI still asked about one. Dec 6: group size was removed from the parser with the group features, so these scores describe the earlier version; the eval will be rewritten for the new search flow.</p>
       <p><strong>Before → after examples:</strong></p>
       <div class="table-wrap">
       <table>
@@ -328,9 +325,9 @@
       <h3>3b. Hosting, Data &amp; Security (PRD v3)</h3>
       <ul>
         <li><strong>Hosting:</strong> one free Render web service (<code>render.yaml</code>), served over HTTPS. It is the same Python standard-library server as the local version, with no build step. The free tier sleeps when idle, so the first visit can take about 50s.</li>
-        <li><strong>Database: none, on purpose.</strong> A trip lasts one day and is shared by link. Trips live in memory and are lost on restart, which is fine for pod testing. Next step if real groups use it: one small Postgres table for trips.</li>
-        <li><strong>Sign-in: none, on purpose.</strong> Invited friends should be able to join from a link with no account (PRD §1). The link is the key: a 96-bit random trip ID that cannot be listed or guessed.</li>
-        <li><strong>Security:</strong> a per-IP rate limit (10 writes/min; 5 AI calls/min) plus a global cap of 200 AI calls/day so no one can burn the OpenRouter credit. Request bodies are capped at 10 KB with typed validation, and the server caps trips, people, and notifications. Security headers are on, and the API key is kept only in Render's environment settings. Proof: 30 rapid calls give 10 created and 20 refused with <code>429</code>. Full audit: <a href="https://github.com/building-with-ai-f26/lc5909-starter/blob/main/SECURITY.md">SECURITY.md</a>.</li>
+        <li><strong>Database: none yet.</strong> Each plan is computed on request and nothing is stored. Next step: remember each user’s preferences in a small database, keyed by an anonymous ID.</li>
+        <li><strong>Sign-in: none, on purpose.</strong> Anyone can plan a trip without an account.</li>
+        <li><strong>Security:</strong> a per-IP rate limit (10 plans/min; 5 AI calls/min) plus a global cap of 200 AI calls/day so no one can burn the OpenRouter credit. Request bodies are capped at 10 KB with typed validation. Security headers are on, and the API key is kept only in Render's environment settings. Proof: 30 rapid calls give 10 planned and 20 refused with <code>429</code>. Full audit: <a href="https://github.com/building-with-ai-f26/lc5909-starter/blob/main/SECURITY.md">SECURITY.md</a>.</li>
         <li><strong>Analytics:</strong> the same PostHog project and session replay run on the live site.</li>
       </ul>
 

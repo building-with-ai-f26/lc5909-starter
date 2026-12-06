@@ -1,4 +1,4 @@
-# Render Blueprint: one free Python web service, no database (trips live in memory).
+# Render Blueprint: one free Python web service, no database (stateless).
 services:
   - type: web
     name: trailtrain
