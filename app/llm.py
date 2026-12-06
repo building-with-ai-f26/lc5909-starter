@@ -149,7 +149,7 @@ def normalize_search(raw, today):
         try:
             parsed = date.fromisoformat(str(d))
             if parsed < today:
-                out["notes"].append(f"Date {parsed} is in the past, so today's date was used.")
+                out["notes"].append(f"Date {parsed} is in the past, so it was ignored.")
             elif parsed > today + timedelta(days=29):
                 out["notes"].append(f"Timetables only cover the next 30 days, so {parsed} could not be checked.")
             else:
