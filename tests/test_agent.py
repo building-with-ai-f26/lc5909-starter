@@ -1,0 +1,208 @@
+"""Agent tests: return verification, the day timeline, and the whole search with
+the AI and every web lookup stubbed (no network, no cost).
+
+Run from the repo root:  python3 -m unittest discover tests
+"""
+
+import json
+import unittest
+from datetime import datetime
+
+from gtfs_fixture import DAY, TODAY, make_transit
+
+import agent
+import llm
+
+COLD_SPRING_TRAIL = {"lat": 41.4180, "lon": -73.9530}   # ~0.5 km from the station: walk
+BEACON_PLACE = {"lat": 41.5600, "lon": -73.9700}        # ~6 km from Beacon (taxi), >15 km from Cold Spring
+MONTAUK_POINT = {"lat": 41.0710, "lon": -71.8570}       # ~8.5 km from Montauk: taxi
+
+
+class PlanTripTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.t = make_transit()
+
+    def test_latest_leave_works_back_from_second_to_last_train(self):
+        p = agent.plan_trip(self.t, DAY, "MNR:1", COLD_SPRING_TRAIL, 180, "07:30")
+        self.assertTrue(p["ok"])
+        self.assertEqual(p["outbound"]["dep"], "08:00")
+        self.assertEqual([j["dep"] for j in p["last_two"]], ["18:00", "20:00"])
+        walk = p["access"]["minutes"]
+        self.assertEqual(p["access"]["mode"], "walk")
+        self.assertEqual(agent.tr.to_min(p["latest_leave"]), 18 * 60 - walk - agent.BUFFER_MIN)
+
+    def test_recommended_return_fits_the_visit(self):
+        p = agent.plan_trip(self.t, DAY, "MNR:1", COLD_SPRING_TRAIL, 180, "07:30")
+        self.assertEqual(p["recommended_return"]["dep"], "16:00")  # arrive ~09:30, 3h visit, first train after
+
+    def test_place_with_too_little_time_is_rejected(self):
+        p = agent.plan_trip(self.t, DAY, "MNR:1", BEACON_PLACE, 180, "07:30")
+        self.assertFalse(p["ok"])  # arrive 10:40 + taxi, the only train back leaves 12:00
+        self.assertIn("12:00", p["reason"])
+
+    def test_no_train_after_earliest_departure_is_rejected(self):
+        p = agent.plan_trip(self.t, DAY, "MNR:1", COLD_SPRING_TRAIL, 180, "08:30")
+        self.assertFalse(p["ok"])
+
+    def test_other_railroad_and_taxi(self):
+        p = agent.plan_trip(self.t, DAY, "MNR:1", MONTAUK_POINT, 120, "06:30")
+        self.assertTrue(p["ok"])
+        self.assertEqual(p["start"]["name"], "Penn Station")
+        self.assertIn("subway", p["start_note"])
+        self.assertEqual(p["access"]["mode"], "taxi")
+
+    def test_timeline_labels_sources(self):
+        cand = {"name": "Breakneck", "visit_minutes": 180, "activities": [{"title": "Climb", "minutes": 120}]}
+        p = agent.plan_trip(self.t, DAY, "MNR:1", COLD_SPRING_TRAIL, 180, "07:30")
+        steps = agent.timeline(p, cand, "MTA GTFS")
+        kinds = [s["kind"] for s in steps]
+        self.assertEqual(kinds, ["train", "walk", "activity", "walk", "train"])
+        self.assertEqual(steps[0]["source"], "MTA GTFS")
+        self.assertIn("AI suggestion", steps[2]["source"])
+
+
+AI_REPLY = json.dumps({
+    "off_topic": False, "date": "2026-12-09", "earliest_departure": "7:30am", "theme": "Hike and views",
+    "follow_up": [], "candidates": [
+        {"name": "Washburn Trail", "wikipedia_title": "Washburn Trail", "town": "Cold Spring, NY",
+         "website": None, "why": "Steep views.", "visit_minutes": 180,
+         "activities": [{"title": "Hike up", "minutes": 120}]},
+        {"name": "Made Up Goat Farm", "wikipedia_title": None, "town": "Nowhere, NY", "website": None,
+         "why": "x", "visit_minutes": 120, "activities": []},
+        {"name": "Beacon Riverfront", "wikipedia_title": "Beacon Riverfront", "town": "Beacon, NY",
+         "website": "https://example.org", "why": "River.", "visit_minutes": 180, "activities": []},
+    ],
+})
+
+
+class SearchTest(unittest.TestCase):
+    def setUp(self):
+        self.t = make_transit()
+        self._saved = {k: getattr(agent.places, k) for k in
+                       ("wikipedia", "wikidata_websites", "nominatim", "commons_photos", "website_loads")}
+        agent.places.wikipedia = lambda titles: {
+            "Washburn Trail": dict(COLD_SPRING_TRAIL, title="Washburn Trail", summary="A trail.", wiki_url="https://en.wikipedia.org/wiki/x",
+                                   wikidata="Q1", lead_file=None, infobox_website=None),
+            "Beacon Riverfront": dict(BEACON_PLACE, title="Beacon Riverfront", summary="", wiki_url="https://en.wikipedia.org/wiki/y",
+                                      wikidata=None, lead_file=None, infobox_website=None),
+        }
+        agent.places.wikidata_websites = lambda qids: {"Q1": "https://parks.ny.gov/"}
+        agent.places.nominatim = lambda name, town: None  # the made-up farm is not on the map
+        agent.places.commons_photos = lambda lat, lon, lead=None: [{"url": "https://upload.wikimedia.org/a.jpg"}]
+        agent.places.website_loads = lambda url: True
+
+    def tearDown(self):
+        for k, v in self._saved.items():
+            setattr(agent.places, k, v)
+
+    def run_search(self):
+        suggest = lambda text, today, avoid=None: llm.normalize_search(AI_REPLY, today)
+        return agent.search("hike with views", "MNR:1", self.t, now=datetime(2026, 12, 6, 10, 0), suggest=suggest)
+
+    def test_only_verified_places_are_recommended(self):
+        r = self.run_search()
+        self.assertEqual([x["name"] for x in r["results"]], ["Washburn Trail"])
+        reasons = {x["name"]: x["reason"] for x in r["rejected"]}
+        self.assertIn("Not found near New York City", reasons["Made Up Goat Farm"])
+        self.assertIn("12:00", reasons["Beacon Riverfront"])  # not enough time before the only train home
+
+    def test_result_has_sourced_website_photos_and_date(self):
+        x = self.run_search()["results"][0]
+        self.assertEqual(x["place"]["website"], "https://parks.ny.gov/")
+        self.assertEqual(x["place"]["website_source"], "Wikidata")
+        self.assertEqual(len(x["place"]["photos"]), 1)
+        self.assertEqual(x["plan"]["outbound"]["dep"], "08:00")
+
+    def test_same_day_search_skips_trains_that_already_left(self):
+        suggest = lambda text, today, avoid=None: llm.normalize_search(AI_REPLY.replace("2026-12-09", "2026-12-06"), today)
+        t = make_transit()
+        r = agent.search("x", "MNR:1", t, now=datetime(2026, 12, 9, 8, 30), day=DAY, suggest=suggest)
+        self.assertEqual(r["results"], [])  # 08:00 train is gone
+
+    def test_no_date_plans_for_tomorrow_with_note(self):
+        suggest = lambda text, today, avoid=None: llm.normalize_search(AI_REPLY.replace('"2026-12-09"', "null"), today)
+        r = agent.search("x", "MNR:1", self.t, now=datetime(2026, 12, 8, 9, 0), suggest=suggest)
+        self.assertEqual(r["date"], "2026-12-09")
+        self.assertTrue(any("tomorrow" in n for n in r["notes"]))
+
+
+FAILING_REPLY = json.dumps({"date": "2026-12-09", "earliest_departure": "7:30am", "theme": "Hike", "candidates": [
+    {"name": "Made Up Goat Farm", "town": "Nowhere, NY"},
+    {"name": "Beacon Riverfront", "wikipedia_title": "Beacon Riverfront", "town": "Beacon, NY"},
+]})
+
+
+class FallbackTest(SearchTest):
+    """When nothing passes, the agent asks the AI once more, telling it what failed."""
+
+    def search_with(self, replies, may_retry=lambda: True):
+        calls = []
+
+        def suggest(text, today, avoid=None):
+            calls.append(avoid)
+            return llm.normalize_search(replies[len(calls) - 1], today)
+        r = agent.search("hike", "MNR:1", self.t, now=datetime(2026, 12, 6, 10, 0), suggest=suggest, may_retry=may_retry)
+        return r, calls
+
+    def test_retry_finds_a_reachable_place(self):
+        r, calls = self.search_with([FAILING_REPLY, AI_REPLY])
+        self.assertEqual(len(calls), 2)
+        self.assertIsNone(calls[0])
+        self.assertEqual({a["name"] for a in calls[1]}, {"Made Up Goat Farm", "Beacon Riverfront"})  # AI is told what failed
+        self.assertTrue(r["retried"])
+        self.assertEqual([x["name"] for x in r["results"]], ["Washburn Trail"])
+        self.assertEqual(sorted(x["name"] for x in r["rejected"]), ["Beacon Riverfront", "Made Up Goat Farm"])  # no repeats
+        self.assertTrue(any("different places" in n for n in r["notes"]))
+
+    def test_only_one_retry_then_an_honest_empty_answer(self):
+        r, calls = self.search_with([FAILING_REPLY, FAILING_REPLY])
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(r["results"], [])
+        self.assertTrue(r["retried"])
+        self.assertEqual(len(r["rejected"]), 2)  # the repeated places are not checked twice
+
+    def test_no_retry_when_the_daily_ai_budget_is_used_up(self):
+        r, calls = self.search_with([FAILING_REPLY], may_retry=lambda: False)
+        self.assertEqual(len(calls), 1)
+        self.assertFalse(r["retried"])
+
+    def test_no_retry_when_the_first_try_works(self):
+        r, calls = self.search_with([AI_REPLY])
+        self.assertEqual(len(calls), 1)
+
+    def test_retry_ai_error_keeps_the_first_reasons(self):
+        def suggest(text, today, avoid=None):
+            if avoid:
+                raise llm.LLMError("down")
+            return llm.normalize_search(FAILING_REPLY, today)
+        r = agent.search("hike", "MNR:1", self.t, now=datetime(2026, 12, 6, 10, 0), suggest=suggest)
+        self.assertEqual((r["results"], len(r["rejected"])), ([], 2))
+
+
+class ResolveTest(SearchTest):
+    def test_places_past_the_lookup_limit_are_reported_not_dropped(self):
+        cands = [{"name": f"Farm {i}", "wikipedia_title": None, "town": "X"} for i in range(agent.MAX_OSM_LOOKUPS + 2)]
+        found, missing, skipped = agent.resolve(cands)
+        self.assertEqual((len(found), len(missing), len(skipped)), (0, agent.MAX_OSM_LOOKUPS, 2))
+
+
+class AccessTest(unittest.TestCase):
+    def test_walk_then_taxi(self):
+        self.assertEqual(agent.access(1.0)["mode"], "walk")
+        self.assertEqual(agent.access(3.0)["mode"], "taxi")
+
+    def test_taxi_limit_is_a_30_minute_ride(self):
+        ride = agent.access(agent.TAXI_MAX_KM)["minutes"] - agent.TAXI_WAIT_MIN
+        self.assertLessEqual(ride, 30)
+        self.assertGreater(ride, 28)
+
+    def test_place_beyond_a_30_minute_taxi_is_too_far(self):
+        remote = {"lat": 42.6, "lon": -74.9}         # far from every fixture station
+        p = agent.plan_trip(make_transit(), DAY, "MNR:1", remote, 120, "07:00")
+        self.assertFalse(p["ok"])
+        self.assertIn("30-minute taxi", p["reason"])
+
+
+if __name__ == "__main__":
+    unittest.main()
