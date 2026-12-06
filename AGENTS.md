@@ -3,26 +3,25 @@
 > Give this file to your coding agent and check that it is using these instructions. Keep the stack, commands, and ground rules current.
 
 ## 1. Project Overview
-- **What this repo builds:** TrailTrain, a planner that helps car-free NYC friend groups plan transit-reachable hiking day trips around the last train home, and re-plans when a train is delayed.
+- **What this repo builds:** TrailTrain, a planner that helps car-free people in NYC plan transit-reachable hiking day trips around the last train home. Single-user for now; group features are out of scope until phase 2.
 - **Primary user & core workflow:** [See the living PRD in `docs/index.html`]
-- **Tech stack:** Python 3 standard library only (`http.server`), one vanilla HTML/JS page, in-memory trips. One LLM call (OpenRouter, `app/llm.py`) turns a plain-language trip description into form fields; every train time still comes from rules in `app/planner.py` over `app/data/route.json` (sample timetable, not verified).
+- **Tech stack:** Python 3 standard library only (`http.server`), one vanilla HTML/JS page, stateless (nothing is stored). One LLM call (OpenRouter, `app/llm.py`) turns a plain-language trip description into form fields; every train time still comes from rules in `app/planner.py` over `app/data/route.json` (sample timetable, not verified).
 
 ## 2. Commands
 - **Install dependencies:** none (needs Python 3.9+)
 - **Set up secrets:** `cp .env.example .env`, then put your OpenRouter key in `.env` (never commit it). Without a key the app still works; only "Fill from description" shows an error.
 - **Run locally:** `python3 app/server.py`, then open http://localhost:8000
 - **Run deterministic tests:** `python3 -m unittest discover tests`
-- **Run the live rate-limit check:** `python3 tests/live_rate_limit_check.py https://lc5909-starter.onrender.com` (expects 10 × 201, then 20 × 429)
+- **Run the live rate-limit check:** `python3 tests/live_rate_limit_check.py https://lc5909-starter.onrender.com` (expects 10 × 200, then 20 × 429)
 - **Run model evals:** `python3 evals/run_eval.py <label>` runs the 10-case eval against the real model (~10 OpenRouter calls, < $0.001) and writes `evals/results-<label>.md`. Rubric: `evals/RUBRIC.md`. Run it after any change to the prompt or model in `app/llm.py`.
 
 ## Project Structure
 ```
 app/
-  server.py            HTTP server + JSON API (/api/route, /api/parse, /api/trips/...); trips live in memory
+  server.py            HTTP server + JSON API (/api/route, /api/parse, /api/plan); stateless
   llm.py               One OpenRouter call: trip description -> form fields; validates the model's JSON
-  planner.py           Rules-only planner: trains, backup, last train home, delay re-plan, home-by warning
+  planner.py           Rules-only planner: trains, backup, last train home, home-by warning
   data/route.json      Sample Cold Spring timetable (NOT verified against MTA)
-  data/delay_feed.json Simulated delay feed {train_id: minutes}; server checks it every 10s and re-plans
   static/index.html    The whole local UI (vanilla HTML/JS) + PostHog snippet and custom events
 docs/
   index.html           Product Page on GitHub Pages: pitch, living PRD, build log, PostHog snippet
@@ -50,8 +49,8 @@ journal/               Build journals (one file per build)
 - **Host:** Render free web service, built from `render.yaml`. Start command: `python3 app/server.py` with `HOST=0.0.0.0`; Render sets `PORT`.
 - **Secrets:** `OPENROUTER_API_KEY` is set only in the Render dashboard (Environment). Never in git, never in `render.yaml`.
 - **Flow:** branch → PR → `python3 -m unittest discover tests` passes → the human merges to `main` → the human clicks **Manual Deploy** on Render.
-- **After every deploy:** open the live URL on a phone, create a trip, and join it. Run `tests/live_rate_limit_check.py <live-url>` and check that a PostHog session replay appears.
-- **Known limits:** the free tier sleeps when idle (the first load takes about 50s), and a restart wipes all trips and rate-limit counters.
+- **After every deploy:** open the live URL on a phone and plan a trip. Run `tests/live_rate_limit_check.py <live-url>` and check that a PostHog session replay appears.
+- **Known limits:** the free tier sleeps when idle (the first load takes about 50s), and a restart wipes the rate-limit counters.
 
 ## 5. Ask me first
 Stop and ask the human before you:

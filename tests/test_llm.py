@@ -27,15 +27,15 @@ class NormalizeTest(unittest.TestCase):
         out = llm.normalize(raw, ROUTE, TODAY)
         self.assertEqual(out["fields"], {
             "title": "Saturday hike", "date": "2026-11-21", "earliest_departure": "09:00",
-            "group_size": 4, "home_by": "19:00",
-        })
+            "home_by": "19:00",
+        })  # group_size from the model is ignored: TrailTrain plans for one person
         self.assertEqual(out["notes"], [])
 
     def test_messy_values_are_dropped_with_notes(self):
         raw = '```json\n{"earliest_departure": "9:30", "home_by": "7 o\'clock", "group_size": "lots", "date": "2026-01-01"}\n```'
         out = llm.normalize(raw, ROUTE, TODAY)
         self.assertEqual(out["fields"], {"earliest_departure": "09:30"})
-        self.assertEqual(len(out["notes"]), 3)  # bad home_by, bad group size, past date
+        self.assertEqual(len(out["notes"]), 2)  # bad home_by, past date
 
     def test_am_pm_times_are_converted(self):
         out = llm.normalize('{"earliest_departure": "9am", "home_by": "7:30 PM"}', ROUTE, TODAY)

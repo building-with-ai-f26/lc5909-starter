@@ -26,16 +26,13 @@
     label { display:block; font-size:13px; color:var(--muted); margin:10px 0 4px; }
     input, select, textarea { width:100%; padding:9px 10px; border:1px solid var(--border); border-radius:8px; font-size:15px; }
     button { margin-top:14px; padding:10px 16px; border:0; border-radius:8px; background:var(--accent); color:#fff; font-size:15px; font-weight:600; cursor:pointer; }
-    button.alt { background:var(--warn); }
     .row { display:grid; grid-template-columns:repeat(auto-fit,minmax(160px,1fr)); gap:0 12px; }
     .banner { background:var(--alert-bg); border:1px solid #f3d9a4; color:#7c4a03; padding:8px 12px; border-radius:8px; font-size:13px; margin-bottom:16px; }
-    .link { word-break:break-all; background:var(--bg); padding:8px 10px; border-radius:8px; font-family:ui-monospace,monospace; font-size:13px; }
     table { width:100%; border-collapse:collapse; font-size:14px; }
     td, th { text-align:left; padding:6px 8px; border-bottom:1px solid var(--border); }
     .big { font-size:22px; font-weight:700; }
     .muted { color:var(--muted); font-size:13px; }
     .warn { color:var(--warn); }
-    .notif { background:var(--alert-bg); border-left:4px solid var(--warn); padding:8px 12px; margin:6px 0; border-radius:4px; font-size:14px; }
     .hidden { display:none; }
   </style>
 </head>
@@ -46,65 +43,37 @@
   <div class="banner" id="data-status"></div>
   <p class="muted" style="margin:-8px 0 16px;">Heads-up: this app uses PostHog analytics and session replay, so your clicks and scrolling in this app are recorded to help improve TrailTrain. Text you type into form fields is masked.</p>
 
-  <!-- Screen 1: create trip -->
-  <div class="card hidden" id="create">
-    <h2>1 · Create a trip</h2>
+  <!-- Screen 1: your trip -->
+  <div class="card" id="create">
+    <h2>1 · Your trip</h2>
     <p class="muted" id="route-name"></p>
     <label>Describe your trip (optional, AI fills the form below)</label>
-    <textarea id="c-text" rows="3" style="font:inherit" placeholder="e.g. 4 of us this Saturday, can leave after 9am, need to be home by 7pm"></textarea>
+    <textarea id="c-text" rows="3" style="font:inherit" placeholder="e.g. this Saturday, can leave after 9am, need to be home by 7pm"></textarea>
     <button id="c-parse" type="button">Fill from description</button>
     <div id="c-parsed" class="muted"></div>
-    <label>Trip name</label><input id="c-title" value="Cold Spring hike" />
     <div class="row">
       <div><label>Date</label><input id="c-date" type="date" /></div>
       <div><label>Earliest departure</label><input id="c-earliest" type="time" value="08:30" /></div>
-      <div><label>Group size</label><input id="c-size" type="number" min="1" max="30" /></div>
       <div><label>Home by</label><input id="c-homeby" type="time" /></div>
     </div>
-    <button id="c-go">Create trip and get link</button>
+    <div class="row">
+      <div><label>Starting station</label><select id="c-station"></select></div>
+      <div><label>Fitness</label><select id="c-fitness"></select></div>
+      <div><label>Budget for transit ($)</label><input id="c-budget" type="number" min="0" value="40" /></div>
+    </div>
+    <button id="c-go">Plan my trip</button>
+    <p class="muted" id="c-msg"></p>
   </div>
 
-  <div id="trip" class="hidden">
-    <div class="card">
-      <h2 id="t-title"></h2>
-      <p class="muted" id="t-meta"></p>
-      <label>Invite link (open it in another browser window)</label>
-      <div class="link" id="t-link"></div>
-    </div>
-
-    <div class="card" id="notifs-card" style="display:none">
-      <h2>Notifications</h2>
-      <div id="notifs"></div>
-    </div>
-
-    <!-- Screen 2: friend joins -->
-    <div class="card">
-      <h2>2 · Join: enter your info once</h2>
-      <div class="row">
-        <div><label>Your name</label><input id="j-name" /></div>
-        <div><label>Starting station</label><select id="j-station"></select></div>
-        <div><label>Fitness</label><select id="j-fitness"></select></div>
-        <div><label>Budget for transit ($)</label><input id="j-budget" type="number" min="0" value="40" /></div>
-      </div>
-      <button id="j-go">Save my info</button>
-      <p class="muted" id="j-msg"></p>
-      <table id="friends"></table>
-    </div>
-
-    <!-- Screen 3 + 4: plan and simulate delay -->
-    <div class="card">
-      <h2>3 · Plan</h2>
-      <div id="plan"><p class="muted">The plan appears once someone joins.</p></div>
-      <p class="muted">Agent is watching for delays (checks every 10s).</p>
-      <button class="alt hidden" id="delay">Simulate 70-min delay on our train</button>
-    </div>
+  <!-- Screen 2: plan -->
+  <div class="card hidden" id="plan-card">
+    <h2>2 · Plan</h2>
+    <div id="plan"></div>
   </div>
 </div>
 
 <script>
 const $ = (id) => document.getElementById(id);
-const tripId = new URLSearchParams(location.search).get("trip");
-let lastSeen = 0;
 
 async function api(path, body) {
   const res = await fetch(path, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {});
@@ -119,15 +88,8 @@ async function init() {
   const route = await api("/api/route");
   $("data-status").textContent = route.data_status;
   $("route-name").textContent = "Route: " + route.name;
-  $("j-station").innerHTML = route.stations.map((s) => `<option>${esc(s)}</option>`).join("");
-  $("j-fitness").innerHTML = route.fitness.map((f) => `<option>${esc(f)}</option>`).join("");
-  try { $("j-name").value = localStorage.getItem("tt-name") || ""; } catch (e) {}
-
-  if (!tripId) { $("create").classList.remove("hidden"); return; }
-  $("trip").classList.remove("hidden");
-  $("t-link").textContent = location.href;
-  await refresh();
-  setInterval(refresh, 2000);
+  $("c-station").innerHTML = route.stations.map((s) => `<option>${esc(s)}</option>`).join("");
+  $("c-fitness").innerHTML = route.fitness.map((f) => `<option>${esc(f)}</option>`).join("");
 }
 
 $("c-parse").onclick = async () => {
@@ -135,15 +97,15 @@ $("c-parse").onclick = async () => {
   btn.disabled = true; btn.textContent = "Reading…";
   try {
     const { fields: f, notes } = await api("/api/parse", { text: $("c-text").value });
-    const ids = { title: "c-title", date: "c-date", earliest_departure: "c-earliest", group_size: "c-size", home_by: "c-homeby" };
+    const ids = { date: "c-date", earliest_departure: "c-earliest", home_by: "c-homeby" };
     for (const k in ids) if (f[k] != null) $(ids[k]).value = f[k];
     track("parsed_trip_description", { ok: true, fields: Object.keys(f), notes: notes.length });
     const understood = [
       f.date && `date ${f.date}`, f.earliest_departure && `leave after ${f.earliest_departure}`,
-      f.group_size && `${f.group_size} people`, f.home_by && `home by ${f.home_by}`,
+      f.home_by && `home by ${f.home_by}`,
     ].filter(Boolean);
     $("c-parsed").innerHTML =
-      `<p>Understood: ${esc(understood.join(" · ") || "nothing specific")}. Please check the form before creating.</p>` +
+      `<p>Understood: ${esc(understood.join(" · ") || "nothing specific")}. Please check the form before planning.</p>` +
       notes.map((n) => `<p class="warn">⚠ ${esc(n)}</p>`).join("");
   } catch (e) {
     track("parsed_trip_description", { ok: false, error: e.message });
@@ -152,77 +114,43 @@ $("c-parse").onclick = async () => {
 };
 
 $("c-go").onclick = async () => {
-  const { id } = await api("/api/trips", {
-    title: $("c-title").value, date: $("c-date").value, earliest_departure: $("c-earliest").value,
-    group_size: $("c-size").value, home_by: $("c-homeby").value,
-  });
-  track("created_trip", { used_description: !!$("c-text").value.trim(), has_home_by: !!$("c-homeby").value }, { transport: "sendBeacon" });
-  location.search = "?trip=" + id;
-};
-
-$("j-go").onclick = async () => {
+  $("c-msg").textContent = "";
   try {
-    await api(`/api/trips/${tripId}/join`, { name: $("j-name").value, station: $("j-station").value, fitness: $("j-fitness").value, budget: $("j-budget").value });
-    try { localStorage.setItem("tt-name", $("j-name").value); } catch (e) {}
-    track("joined_trip", { fitness: $("j-fitness").value });
-    $("j-msg").textContent = "Saved.";
-    refresh();
-  } catch (e) { $("j-msg").textContent = e.message; }
+    const p = await api("/api/plan", {
+      station: $("c-station").value, fitness: $("c-fitness").value, budget: $("c-budget").value,
+      earliest_departure: $("c-earliest").value, home_by: $("c-homeby").value,
+    });
+    track("planned_trip", { ok: p.ok, used_description: !!$("c-text").value.trim(), has_home_by: !!$("c-homeby").value });
+    renderPlan(p);
+  } catch (e) { $("c-msg").textContent = e.message; }
 };
-
-$("delay").onclick = async () => {
-  try { await api(`/api/trips/${tripId}/delay`, { minutes: 70 }); track("simulated_delay", { minutes: 70 }); refresh(); } catch (e) { alert(e.message); }
-};
-
-async function refresh() {
-  let t;
-  try { t = await api(`/api/trips/${tripId}`); } catch (e) { $("plan").innerHTML = `<p class="warn">${esc(e.message)}</p>`; return; }
-  $("t-title").textContent = t.title;
-  $("t-meta").textContent = `${t.date || "Date not set"} · ${t.route} · earliest departure ${t.earliest_departure}` +
-    (t.group_size ? ` · ${t.friends.length}/${t.group_size} joined` : "") + (t.home_by ? ` · home by ${t.home_by}` : "");
-
-  $("friends").innerHTML = t.friends.length
-    ? "<tr><th>Who</th><th>Station</th><th>Fitness</th><th>Budget</th></tr>" +
-      t.friends.map((f) => `<tr><td>${esc(f.name)}</td><td>${esc(f.station)}</td><td>${esc(f.fitness)}</td><td>$${f.budget}</td></tr>`).join("")
-    : "";
-
-  if (t.notifications.length) {
-    $("notifs-card").style.display = "";
-    $("notifs").innerHTML = t.notifications.slice().reverse().map((n) => `<div class="notif">${esc(n)}</div>`).join("");
-    if (t.notifications.length > lastSeen && lastSeen > 0) document.title = "🔔 TrailTrain: plan changed";
-  }
-  lastSeen = t.notifications.length;
-
-  renderPlan(t.plan);
-}
 
 function option(o, label) {
   return `
-    <p><strong>${label}: ${esc(o.train)}</strong>${o.delay_min ? ` <span class="warn">(+${o.delay_min} min delay)</span>` : ""}</p>
+    <p><strong>${label}: ${esc(o.train)}</strong></p>
     <table>
-      ${o.boarding.map((b) => `<tr><td>${esc(b.name)}</td><td>boards at ${esc(b.station)}</td><td>${b.time}</td></tr>`).join("")}
-      <tr><td>Meet</td><td colspan="2">${esc(o.meeting_point)}</td></tr>
+      <tr><td>Board</td><td>${esc(o.station)}</td><td>${o.board}</td></tr>
       <tr><td>Arrive</td><td>Cold Spring</td><td>${o.arrive}</td></tr>
       <tr><td>On trail</td><td colspan="2">${o.trail_start} – ${o.trail_end}</td></tr>
       <tr><td>Home</td><td>${esc(o.return_train || "none")}</td><td>leaves ${o.return_departs || "–"}</td></tr>
-      ${o.home.map((h) => `<tr><td></td><td>${esc(h.name)} back at ${esc(h.station)}</td><td>${h.time}</td></tr>`).join("")}
+      ${o.home ? `<tr><td></td><td>back at ${esc(o.station)}</td><td>${o.home}</td></tr>` : ""}
     </table>
     <p class="muted">Source: ${esc(o.source)}</p>`;
 }
 
 function renderPlan(p) {
-  if (!p) return;
-  if (!p.ok) { $("plan").innerHTML = `<p class="warn">${esc(p.reason)}</p>`; $("delay").classList.add("hidden"); return; }
+  $("plan-card").classList.remove("hidden");
+  if (!p.ok) { $("plan").innerHTML = `<p class="warn">${esc(p.reason)}</p>` + (p.warnings || []).map((w) => `<p class="warn">⚠ ${esc(w)}</p>`).join(""); return; }
   $("plan").innerHTML = `
     <div class="row">
       <div><div class="muted">Latest off trail</div><div class="big">${p.latest_off_trail}</div><div class="muted">set by ${esc(p.latest_off_trail_reason)} (sunset ${p.sunset}, last train ${p.last_train_id} at ${p.last_train_home})</div></div>
-      <div><div class="muted">Hike length</div><div class="big">${Math.floor(p.hike_minutes / 60)}h ${p.hike_minutes % 60}m</div><div class="muted">set by ${esc(p.hike_set_by)}</div></div>
+      <div><div class="muted">Hike length</div><div class="big">${Math.floor(p.hike_minutes / 60)}h ${p.hike_minutes % 60}m</div></div>
     </div>
     ${p.warnings.map((w) => `<p class="warn">⚠ ${esc(w)}</p>`).join("")}
     <hr style="border:0;border-top:1px solid var(--border);margin:16px 0" />
     ${option(p.main, "Main plan")}
     ${p.backup ? option(p.backup, "Backup") : '<p class="muted">No backup train fits before sunset.</p>'}`;
-  $("delay").classList.remove("hidden");
+  $("plan-card").scrollIntoView({ behavior: "smooth" });
 }
 
 init();

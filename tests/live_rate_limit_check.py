@@ -1,7 +1,7 @@
-"""Fire 30 create-trip calls at a deployed TrailTrain and print each status.
+"""Fire 30 plan calls at a deployed TrailTrain and print each status.
 
 Usage:  python3 tests/live_rate_limit_check.py https://YOUR-APP.onrender.com
-Expected: 10 x 201 (created), then 20 x 429 (refused by the rate limit).
+Expected: 10 x 200 (planned), then 20 x 429 (refused by the rate limit).
 (Not picked up by unittest discover: the file name does not start with "test".)
 """
 
@@ -13,11 +13,11 @@ import urllib.request
 base = sys.argv[1].rstrip("/")
 counts = {}
 for i in range(1, 31):
-    req = urllib.request.Request(base + "/api/trips", data=json.dumps({"title": "rate limit test"}).encode(),
+    req = urllib.request.Request(base + "/api/plan", data=json.dumps({"station": "Grand Central", "fitness": "moderate", "budget": 40}).encode(),
                                  headers={"Content-Type": "application/json"})
     try:
         with urllib.request.urlopen(req, timeout=60) as r:
-            code, msg = r.status, "created"
+            code, msg = r.status, "planned"
     except urllib.error.HTTPError as e:
         raw = e.read()
         try:

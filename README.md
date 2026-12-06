@@ -1,6 +1,6 @@
 # TrailTrain
 
-> **One-line pitch:** Helps friend groups in New York without a car turn "where should we go this weekend?" into a doable plan that gets everyone home before the last train.
+> **One-line pitch:** Helps people in New York without a car turn "where should I go this weekend?" into a doable plan that gets them home before the last train.
 
 - **Builder:** Emily Chen (`@EmilyCodingVer`)
 - **Pod:** Pod 5
@@ -51,6 +51,6 @@ python3 app/server.py                 # then open http://localhost:8000
 python3 -m unittest discover tests    # planner tests
 ```
 
-Demo flow: create a trip → open the invite link in a second browser window and join → see the plan → click **Simulate 70-min delay** and watch both windows update. Trips are kept in memory and disappear when the server stops. The timetable in `app/data/route.json` is **sample data** and must be checked against the official MTA Metro-North timetable before a real trip.
+Demo flow: describe your trip (optional) → pick your starting station, fitness, and budget → **Plan my trip** → see the main train, a backup, and the latest time to leave the trail. Nothing is stored. The timetable in `app/data/route.json` is **sample data** and must be checked against the official MTA Metro-North timetable before a real trip.
 
 If your app needs API keys, use a local environment file such as `.env`. Keep private keys out of source code, browser code, screenshots, and commits. The template ignores `.env`; `.env.example` contains placeholders only.
