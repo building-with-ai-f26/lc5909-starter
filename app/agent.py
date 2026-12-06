@@ -23,7 +23,11 @@ MAX_RESULTS = 3
 BUFFER_MIN = 15          # spare minutes before the train home
 MIN_ON_SITE = 90         # a trip with less time there is not worth recommending
 WALK_MAX_KM = 2.0        # straight-line distance; beyond this, take a taxi
-TAXI_MAX_KM = 15
+TAXI_MAX_RIDE_MIN = 30   # a place can be up to a 30-minute taxi ride from the station
+TAXI_KMH = 40            # average taxi speed on suburban roads (estimate)
+TAXI_WAIT_MIN = 10       # time to get a taxi, added to every taxi step
+DETOUR = 1.4             # road distance / straight-line distance
+TAXI_MAX_KM = math.floor(TAXI_MAX_RIDE_MIN / 60 * TAXI_KMH / DETOUR * 10) / 10  # 14.2 km straight line
 DEFAULT_DEPARTURE = "08:00"
 MAX_OSM_LOOKUPS = 4      # Nominatim allows 1 request/second
 
@@ -41,7 +45,8 @@ def access(km):
     """Station -> place estimate. Straight-line km times a detour factor."""
     if km <= WALK_MAX_KM:
         return {"mode": "walk", "km": round(km * 1.3, 1), "minutes": max(3, math.ceil(km * 1.3 / 4.8 * 60))}
-    return {"mode": "taxi", "km": round(km * 1.4, 1), "minutes": math.ceil(km * 1.4 / 35 * 60) + 10}
+    road = km * DETOUR
+    return {"mode": "taxi", "km": round(road, 1), "minutes": math.ceil(road / TAXI_KMH * 60) + TAXI_WAIT_MIN}
 
 
 def _journey(j):
@@ -63,8 +68,8 @@ def plan_trip(transit, day, origin_id, place, visit_minutes, earliest):
     """Best plan to one place, or {"ok": False, "reason": ...}."""
     stations = transit.nearest(place["lat"], place["lon"], limit=3, max_km=TAXI_MAX_KM)
     if not stations:
-        return {"ok": False, "reason": f"Too far from the trains: no Metro-North or LIRR station within {TAXI_MAX_KM} km, "
-                                       "so you can't get there without a car."}
+        return {"ok": False, "reason": f"Too far from the trains: more than a {TAXI_MAX_RIDE_MIN}-minute taxi ride "
+                                       "from any Metro-North or LIRR station."}
     best, reason = None, "No train runs there and back that day."
     for st in stations:
         start, note = transit.start_for(origin_id, st["agency"])

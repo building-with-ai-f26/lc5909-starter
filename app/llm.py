@@ -62,7 +62,7 @@ def build_prompt(today):
         '     "activities": 2-4 items {"title": short, "minutes": int} in a sensible order for the day\n'
         '     "seasonal_note": one short caution for that date (e.g. "Animal feeding may be limited in winter; check the website"), or null\n'
         "Rules:\n"
-        "- Only places in New York, New Jersey or Connecticut that are within about 10 km of a Metro-North or LIRR station "
+        "- Only places in New York, New Jersey or Connecticut that are a short walk or at most a 30-minute taxi ride (about 14 km) from a Metro-North or LIRR station "
         "and close enough to NYC to go there and back by train in one day (at most about 2.5 hours each way, "
         "e.g. no farther than Poughkeepsie, Wassaic, New Haven or Montauk). Never suggest places farther away, "
         "even if the user asks for them; suggest the closest good match instead.\n"

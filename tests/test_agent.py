@@ -192,6 +192,17 @@ class AccessTest(unittest.TestCase):
         self.assertEqual(agent.access(1.0)["mode"], "walk")
         self.assertEqual(agent.access(3.0)["mode"], "taxi")
 
+    def test_taxi_limit_is_a_30_minute_ride(self):
+        ride = agent.access(agent.TAXI_MAX_KM)["minutes"] - agent.TAXI_WAIT_MIN
+        self.assertLessEqual(ride, 30)
+        self.assertGreater(ride, 28)
+
+    def test_place_beyond_a_30_minute_taxi_is_too_far(self):
+        remote = {"lat": 42.6, "lon": -74.9}         # far from every fixture station
+        p = agent.plan_trip(make_transit(), DAY, "MNR:1", remote, 120, "07:00")
+        self.assertFalse(p["ok"])
+        self.assertIn("30-minute taxi", p["reason"])
+
 
 if __name__ == "__main__":
     unittest.main()
