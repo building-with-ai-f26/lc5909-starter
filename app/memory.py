@@ -21,6 +21,7 @@ MAX_SEARCHES = 10
 TIMEOUT = 6
 UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$")
 UNITS = ("F", "C")
+UUID_ANY_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")  # trip IDs from Postgres
 
 
 class StoreError(Exception):
@@ -76,12 +77,121 @@ def ensure_user(uid):
 
 
 def load(uid):
-    """{"prefs": {...}, "searches": [...]} for this user (empty for a new one)."""
+    """{"prefs": {...}, "searches": [...], "trips": [...]} for this user (empty for a new one)."""
     users = request("GET", "tt_users", {"id": f"eq.{uid}", "select": "prefs"}) or []
     searches = request("GET", "tt_searches", {
         "user_id": f"eq.{uid}", "select": "text,origin,length,trip_date,created_at",
         "order": "created_at.desc", "limit": str(MAX_SEARCHES)}) or []
-    return {"prefs": users[0]["prefs"] if users else {}, "searches": searches}
+    trips = request("GET", "tt_trips", {
+        "user_id": f"eq.{uid}", "select": "id,place_name,trip_date,plan,tt_reviews(id)",
+        "order": "created_at.desc", "limit": str(MAX_TRIPS)}) or []
+    for t in trips:
+        t["reviewed"] = bool(t.pop("tt_reviews", None))
+    return {"prefs": users[0]["prefs"] if users else {}, "searches": searches, "trips": trips}
+
+
+# ---- Trips and reviews (prototype). A review checks what TrailTrain promised against what happened.
+MAX_TRIPS = 10
+ANSWERS = {
+    "trains": ("as_planned", "late", "missed", "cancelled"),
+    "open": ("open", "closed", "different_hours", "not_checked"),
+    "leave_by": ("too_early", "right", "too_tight"),
+    "cost": ("close", "higher", "lower", "not_sure"),
+}
+PLAN_KEYS = ("place_name", "town", "trip_date", "station", "train_out", "leave_by", "train_home", "hours", "cost_total", "nights")
+
+
+def place_key(name):
+    return " ".join(re.findall(r"[a-z0-9]+", (name or "").lower()))[:120]
+
+
+def clean_trip(raw):
+    """The plan summary the page sends with "I'm going". Only known keys, short strings; else None."""
+    if not isinstance(raw, dict):
+        return None
+    out = {}
+    for k in PLAN_KEYS:
+        v = raw.get(k)
+        if isinstance(v, bool) or v is None:
+            continue
+        if isinstance(v, (int, float)) and k in ("cost_total", "nights"):
+            out[k] = max(0, min(int(v), 10000))
+        elif isinstance(v, str) and v.strip():
+            out[k] = v.strip()[:120]
+    name, day = out.get("place_name"), out.get("trip_date", "")
+    if not name or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", day):
+        return None
+    return out
+
+
+def save_trip(uid, plan):
+    ensure_user(uid)
+    rows = request("POST", "tt_trips", body={"user_id": uid, "place_name": plan["place_name"],
+                                             "place_key": place_key(plan["place_name"]), "trip_date": plan["trip_date"],
+                                             "plan": plan}, prefer="return=representation") or []
+    return rows[0]["id"] if rows else None
+
+
+def clean_review(raw):
+    """Validated review fields, or None. Every answer must be one of the allowed values."""
+    if not isinstance(raw, dict):
+        return None
+    answers = raw.get("answers")
+    if not isinstance(answers, dict) or any(answers.get(k) not in v for k, v in ANSWERS.items()):
+        return None
+    stars = [raw.get(k) for k in ("match", "overall")]
+    if not all(isinstance(x, int) and not isinstance(x, bool) and 1 <= x <= 5 for x in stars):
+        return None
+    text = raw.get("text") or ""
+    if not isinstance(text, str):
+        return None
+    return {"answers": {k: answers[k] for k in ANSWERS}, "match": stars[0], "overall": stars[1],
+            "text": text.strip()[:1000], "public": raw.get("public") is True}
+
+
+def save_review(uid, trip_id, review):
+    """Only the trip's owner can review it, once (a second review replaces the first)."""
+    trips = request("GET", "tt_trips", {"id": f"eq.{trip_id}", "user_id": f"eq.{uid}", "select": "id,place_key"}) or []
+    if not trips:
+        return False
+    request("POST", "tt_reviews", body=dict(review, trip_id=trip_id, user_id=uid, place_key=trips[0]["place_key"]),
+            prefer="resolution=merge-duplicates,return=minimal", params={"on_conflict": "trip_id"})
+    return True
+
+
+def public_reviews(name, limit=5):
+    """What other users may see for a place: no IDs, only the month of the trip."""
+    rows = request("GET", "tt_reviews", {
+        "place_key": f"eq.{place_key(name)}", "public": "eq.true",
+        "select": "answers,match,overall,text,created_at,tt_trips(trip_date)",
+        "order": "created_at.desc", "limit": str(limit)}) or []
+    out = []
+    for r in rows:
+        day = (r.pop("tt_trips", None) or {}).get("trip_date") or ""
+        out.append({"answers": r["answers"], "match": r["match"], "overall": r["overall"], "text": r["text"],
+                    "month": day[:7]})
+    return out
+
+
+def stats(rows):
+    """Accuracy of what TrailTrain promised, from reviews: share of 'as planned' answers per question."""
+    n = len(rows)
+    if not n:
+        return {"reviews": 0}
+    def share(key, good, skip=()):
+        vals = [r["answers"].get(key) for r in rows if r["answers"].get(key) not in skip]
+        return round(100 * sum(v == good for v in vals) / len(vals)) if vals else None
+    return {"reviews": n,
+            "trains_as_planned": share("trains", "as_planned"),
+            "open_as_shown": share("open", "open", skip=("not_checked",)),
+            "leave_by_right": share("leave_by", "right"),
+            "cost_close": share("cost", "close", skip=("not_sure",)),
+            "avg_overall": round(sum(r["overall"] for r in rows) / n, 1),
+            "avg_match": round(sum(r["match"] for r in rows) / n, 1)}
+
+
+def all_review_answers(limit=1000):
+    return request("GET", "tt_reviews", {"select": "answers,match,overall", "limit": str(limit)}) or []
 
 
 def save_prefs(uid, prefs):

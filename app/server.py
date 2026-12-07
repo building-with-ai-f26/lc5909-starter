@@ -17,7 +17,7 @@ from datetime import date, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from collections import deque
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 
 import agent
 import llm
@@ -221,6 +221,24 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, dict(memory.load(uid), memory=True))
             except memory.StoreError:
                 return self._send(200, {"memory": False, "prefs": {}, "searches": [], "error": "Memory is unavailable."})
+        if parts == ["api", "reviews"]:  # public reviews of one place, plus their accuracy numbers
+            if rate_limited("memory", self._client_ip()):
+                return self._send(429, {"error": "Too many requests. Wait a minute and try again."})
+            name = (parse_qs(urlparse(self.path).query).get("place") or [""])[0][:120]
+            if not name.strip() or not memory.configured():
+                return self._send(200, {"reviews": [], "stats": {"reviews": 0}})
+            try:
+                rows = memory.public_reviews(name, limit=20)
+            except memory.StoreError:
+                return self._send(200, {"reviews": [], "stats": {"reviews": 0}})
+            return self._send(200, {"reviews": rows[:5], "stats": memory.stats(rows)})
+        if parts == ["api", "stats"]:  # accuracy of TrailTrain across all reviews (public or not, no text)
+            if not memory.configured():
+                return self._send(200, {"reviews": 0})
+            try:
+                return self._send(200, memory.stats(memory.all_review_answers()))
+            except memory.StoreError:
+                return self._send(200, {"reviews": 0})
         self._send(404, {"error": "Not found"})
 
     def do_POST(self):
@@ -293,6 +311,25 @@ class Handler(BaseHTTPRequestHandler):
             except memory.StoreError:
                 return self._send(502, {"error": "Could not save. Try again later."})
             return self._send(200, {"prefs": prefs})
+
+        if parts in (["api", "my-trips"], ["api", "reviews"]):
+            uid = self._uid()
+            if not uid or not memory.configured():
+                return self._send(409, {"error": "Memory is off, so trips can't be saved."})
+            try:
+                if parts == ["api", "my-trips"]:
+                    plan = memory.clean_trip(body.get("plan"))
+                    if not plan:
+                        return self._send(400, {"error": "Invalid trip."})
+                    return self._send(200, {"id": memory.save_trip(uid, plan)})
+                review, trip_id = memory.clean_review(body.get("review")), str(body.get("trip_id") or "")
+                if not review or not memory.UUID_ANY_RE.match(trip_id):
+                    return self._send(400, {"error": "Please answer every question."})
+                if not memory.save_review(uid, trip_id, review):
+                    return self._send(404, {"error": "Trip not found."})
+                return self._send(200, {"saved": True, "public": review["public"]})
+            except memory.StoreError:
+                return self._send(502, {"error": "Could not save. Try again later."})
 
         if parts == ["api", "forget"]:
             uid = self._uid()
