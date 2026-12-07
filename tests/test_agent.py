@@ -193,6 +193,7 @@ class OvernightTest(StubbedWeb):
         self.assertEqual(p["return_date"], "2026-12-10")
         self.assertEqual([j["dep"] for j in p["last_two"]], ["15:00", "17:30"])
         self.assertEqual(agent.tr.to_min(p["latest_leave"]), 15 * 60 - p["access"]["minutes"] - agent.BUFFER_MIN)
+        self.assertEqual((p["day2_start_min"], p["latest_leave_min"]), (agent.DAY2_START, agent.tr.to_min(p["latest_leave"])))
 
     def test_no_train_home_on_day_two_is_rejected(self):
         p = agent.plan_trip(self.t, DAY, "MNR:1", MONTAUK_POINT, 120, "06:30", nights=1)
