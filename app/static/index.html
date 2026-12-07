@@ -59,6 +59,14 @@
     details.rej { margin-top:16px; font-size:14px; }
     details.rej li { margin:4px 0; }
     .fixes { display:flex; flex-wrap:wrap; gap:8px; margin:10px 0; }
+    details.sec { border:1px solid var(--border); border-radius:12px; background:#fff; margin:8px 0; }
+    details.sec > summary { cursor:pointer; padding:12px 14px; min-height:44px; list-style:none; display:flex; flex-wrap:wrap; gap:6px; align-items:baseline; }
+    details.sec > summary::-webkit-details-marker { display:none; }
+    details.sec > summary::after { content:"▸"; margin-left:auto; color:var(--muted); }
+    details.sec[open] > summary::after { content:"▾"; }
+    details.sec .secbody { padding:0 14px 12px; }
+    img.hero { width:100%; max-height:260px; object-fit:cover; border-radius:14px; margin-top:12px; display:block; }
+    p.howto { background:#fff; border:1px solid var(--border); border-radius:12px; padding:10px 14px; line-height:1.6; }
     .themes { display:grid; grid-template-columns:repeat(auto-fill, minmax(150px, 1fr)); gap:8px; margin-top:6px; }
     .theme { display:flex; flex-direction:column; align-items:flex-start; gap:2px; text-align:left; background:#fff; border:1px solid var(--border); border-radius:12px; padding:10px 12px; cursor:pointer; color:var(--text); font-size:14px; min-height:44px; }
     .theme:hover { border-color:var(--accent); }
@@ -417,51 +425,61 @@ function openPlan(i) {
       <figcaption>${esc(ph.date)} · ${esc(ph.author)} · ${esc(ph.license)} · <a href="${safeHref(ph.page)}" target="_blank" rel="noopener">source</a></figcaption></figure>`).join("");
   const last2 = p.last_two.map((j, k) => `${esc(j.dep)} → ${esc(p.start.name)} ${esc(j.arr)}${k === p.last_two.length - 1 ? " (last train)" : ""}`).join("<br>");
   const osmDir = `https://www.openstreetmap.org/directions?engine=fossgis_osrm_${p.access.mode === "walk" ? "foot" : "car"}&route=${p.station.lat}%2C${p.station.lon}%3B${pl.lat}%2C${pl.lon}`;
+  const hero = pl.photos[0];
+  const warn = (p.alerts || []).filter((a) => a.severity === "warn");
+  const legsOut = p.outbound.legs.map((l) => `${esc(l.dep)} ${esc(l.from)} → ${esc(l.to)}`).join(", change, ");
+  const h = p.hours || {};
+  const sec = (id, title, summary, body, open = false) =>
+    `<details class="sec" id="${id}"${open ? " open" : ""}><summary><b>${title}</b> <span class="muted">${summary}</span></summary><div class="secbody">${body}</div></details>`;
   $("detail").innerHTML = `
     <button class="ghost" id="back" type="button">← All options</button>
+    ${hero ? `<img class="hero" src="${esc(hero.url)}" alt="${esc(hero.caption)}" />` : ""}
     <h2 style="margin-top:14px">${esc(x.name)}</h2>
-    <p class="muted">${esc(x.town)} · ${esc(LAST.date_label)}</p>
-    ${photos ? `<div class="gallery">${photos}</div><p class="muted">Photos: Wikimedia Commons, taken near this place (date = when the photo was taken).</p>` : `<p class="muted">No Wikimedia Commons photos found near this place.</p>`}
-    <div class="grid2" style="margin-top:12px">
-      <div>
-        <div class="bigclock">
-          <div class="muted">Leave ${esc(x.name)}${p.nights ? " on " + esc(p.return_label) : ""} by</div>
-          <div class="t">${esc(p.latest_leave)}</div>
-          <div class="muted">${p.access.mode === "walk" ? "walk" : "taxi"} ${p.access.minutes} min + 15 min spare, to catch the ${esc(p.last_two[0].dep)} train${p.last_two.length > 1 ? " (the second-to-last; the last one is your backup)" : " (the only one left)"}</div>
-        </div>
-        ${costBox(p)}
-        ${alertBox(p)}
-        <div id="wx"></div>
-        <h3>Trains home from ${esc(p.station.name)}${p.nights ? " on " + esc(p.return_label) : ""}</h3>
-        <p>Suggested: <b>${esc(p.recommended_return.dep)}</b> → ${esc(p.start.name)} ${esc(p.recommended_return.arr)}<br><span class="muted">Last two of the day:</span><br>${last2}</p>
-        <div id="wait"></div>
-        ${p.start_note ? `<p class="note">${esc(p.start_note)}</p>` : ""}
-        ${p.access.mode === "taxi" ? `<p class="note">🚕 ${p.access.km} km from the station: book a local taxi for the way back in advance; there may be none waiting.</p>` : ""}
-        ${x.seasonal_note ? `<p class="note">⚠ ${esc(x.seasonal_note)} <span class="tag ai">AI note</span></p>` : ""}
-        ${hoursBox(p)}
-        ${p.nights ? stayBox(x) : ""}
-      </div>
-      <div><div id="map"></div><p class="muted">Map © OpenStreetMap contributors</p></div>
+    <p class="muted">${esc(x.town)} · ${esc(LAST.date_label)}${p.nights ? " – " + esc(p.return_label) + " (1 night)" : ""}</p>
+    <div class="bigclock">
+      <div class="muted">Leave ${esc(x.name)}${p.nights ? " on " + esc(p.return_label) : ""} by</div>
+      <div class="t">${esc(p.latest_leave)}</div>
+      <div class="muted">${p.access.mode === "walk" ? "walk" : "taxi"} ${p.access.minutes} min + 15 min spare, to catch the ${esc(p.last_two[0].dep)} train${p.last_two.length > 1 ? " (the second-to-last; the last one is your backup)" : " (the only one left)"}</div>
     </div>
-    ${pl.summary ? `<h3>About</h3><p>${esc(pl.summary)} <span class="muted">(<a href="${safeHref(pl.wiki_url)}" target="_blank" rel="noopener">Wikipedia</a>)</span></p>` : ""}
-    <h3>${p.nights ? "Your trip" : "Your day"}</h3>
-    <p class="muted">Drag ⠿ (or use ↑ ↓) to reorder activities${p.nights ? ", including between Day 1 and Day 2" : ""}; −/+ changes how long you stay. Times and the train home update as you go. <button class="ghost" id="resetTl" type="button" style="min-height:30px;padding:2px 10px">Reset</button></p>
+    <p class="howto">🚆 <b>Go:</b> ${legsOut} (arrive ${esc(p.outbound.arr)}) · ${ICON[p.access.mode]} ${p.access.mode === "walk" ? "walk" : "taxi"} ${p.access.minutes} min<br>
+      🏠 <b>Back:</b> ${esc(p.recommended_return.dep)} from ${esc(p.station.name)} → ${esc(p.start.name)} ${esc(p.recommended_return.arr)}${p.cost ? ` · 💵 ≈ $${p.cost.total} round trip (est.)` : ""}</p>
+    ${warn.map((a) => `<p class="note warn">⚠ <b>${esc(a.type)}:</b> ${esc(a.header)}</p>`).join("")}
+    ${p.start_note ? `<p class="note">${esc(p.start_note)}</p>` : ""}
+    <h3 style="margin-bottom:4px">${p.nights ? "Your trip" : "Your day"}</h3>
+    <p class="muted" style="margin-top:0">Drag ⠿ (or use ↑ ↓) to reorder activities${p.nights ? ", including between Day 1 and Day 2" : ""}; −/+ changes how long you stay. Times and the train home update as you go. <button class="ghost" id="resetTl" type="button" style="min-height:30px;padding:2px 10px">Reset</button></p>
     <div id="fit"></div>
     <ol class="timeline" id="tl"></ol>
-    <h3>Take it with you</h3>
-    <div class="links">
-      <button class="btn" id="dlIcs" type="button">📅 Add train alarms to my calendar</button>
-      <button class="btn ghost" id="dlHtml" type="button">💾 Save an offline copy</button>
-    </div>
-    <p class="muted">The calendar file has alarms before your train out, before you need to leave, and for the train home (with the last train as backup). It follows your edited plan. The offline copy opens without internet.</p>
-    <h3>Check before you go</h3>
-    <div class="links">
-      ${pl.website ? `<a class="btn" href="${safeHref(pl.website)}" target="_blank" rel="noopener">Official website ↗</a>` : ""}
-      <a class="btn ghost" href="${safeHref(p.schedule_url)}" target="_blank" rel="noopener">${esc(p.railroad)} schedules ↗</a>
-      ${p.station.url ? `<a class="btn ghost" href="${safeHref(p.station.url)}" target="_blank" rel="noopener">${esc(p.station.name)} station ↗</a>` : ""}
-      <a class="btn ghost" href="${safeHref(osmDir)}" target="_blank" rel="noopener">Station → place directions ↗</a>
-    </div>
-    <p class="muted">${pl.website ? `Website found on: ${esc(pl.website_source)}. ` : "No official website could be verified. "}Place found on ${esc(pl.found_on)}. Train times: ${esc(LAST.source)}.</p>`;
+    ${sec("secTrains", "🚆 Trains home &amp; waiting", `${esc(p.recommended_return.dep)} suggested · last ${esc(p.last_two[p.last_two.length - 1].dep)}`, `
+      <p>Suggested: <b>${esc(p.recommended_return.dep)}</b> → ${esc(p.start.name)} ${esc(p.recommended_return.arr)}<br><span class="muted">Last two of the day${p.nights ? " (" + esc(p.return_label) + ")" : ""}:</span><br>${last2}</p>
+      <div id="wait"></div>
+      ${p.access.mode === "taxi" ? `<p class="note">🚕 ${p.access.km} km from the station: book a local taxi for the way back in advance; there may be none waiting.</p>` : ""}`)}
+    ${sec("secCheck", "🕘 Hours · 💵 cost · ⚠ alerts", `${h.status === "open" ? "open " + esc(h.text) : h.status === "unknown" || !h.status ? "hours not verified" : ""}${p.cost ? " · ≈ $" + p.cost.total : ""} · ${(p.alerts || []).length ? (p.alerts.length + " alert" + (p.alerts.length > 1 ? "s" : "")) : "no alerts"}`, `
+      ${hoursBox(p)}
+      ${costBox(p)}
+      ${alertBox(p)}
+      ${x.seasonal_note ? `<p class="note">⚠ ${esc(x.seasonal_note)} <span class="tag ai">AI note</span></p>` : ""}`)}
+    ${sec("secWx", "🌤 Weather", p.weather && p.weather.days.length ? `${p.weather.days[0].emoji} ${esc(p.weather.days[0].label)} · sunset ${esc(p.weather.days[0].sunset)}` : "no forecast yet", `<div id="wx"></div>`)}
+    ${sec("secMap", "🗺 Map &amp; photos", `${esc(p.station.name)} station → ${esc(x.name)} · ${pl.photos.length} photo${pl.photos.length === 1 ? "" : "s"}`, `
+      <div id="map"></div><p class="muted">Map © OpenStreetMap contributors</p>
+      ${photos ? `<div class="gallery">${photos}</div><p class="muted">Photos: Wikimedia Commons, taken near this place (date = when the photo was taken).</p>` : `<p class="muted">No Wikimedia Commons photos found near this place.</p>`}`)}
+    ${p.nights ? sec("secStay", "🛏 Where to stay", (x.stay_checked || {}).verified ? esc(x.stay_checked.name) : "not verified", stayBox(x)) : ""}
+    ${sec("secTake", "📥 Take it with you", "calendar alarms · offline copy", `
+      <div class="links">
+        <button class="btn" id="dlIcs" type="button">📅 Add train alarms to my calendar</button>
+        <button class="btn ghost" id="dlHtml" type="button">💾 Save an offline copy</button>
+      </div>
+      <p class="muted">The calendar file has alarms before your train out, before you need to leave, and for the train home (with the last train as backup). It follows your edited plan. The offline copy opens without internet.</p>`)}
+    ${sec("secLinks", "🔗 About, links &amp; sources", pl.website ? "official website" : "no official website found", `
+      ${pl.summary ? `<p>${esc(pl.summary)} <span class="muted">(<a href="${safeHref(pl.wiki_url)}" target="_blank" rel="noopener">Wikipedia</a>)</span></p>` : ""}
+      <div class="links">
+        ${pl.website ? `<a class="btn" href="${safeHref(pl.website)}" target="_blank" rel="noopener">Official website ↗</a>` : ""}
+        <a class="btn ghost" href="${safeHref(p.schedule_url)}" target="_blank" rel="noopener">${esc(p.railroad)} schedules ↗</a>
+        ${p.station.url ? `<a class="btn ghost" href="${safeHref(p.station.url)}" target="_blank" rel="noopener">${esc(p.station.name)} station ↗</a>` : ""}
+        <a class="btn ghost" href="${safeHref(osmDir)}" target="_blank" rel="noopener">Station → place directions ↗</a>
+      </div>
+      <p class="muted">${pl.website ? `Website found on: ${esc(pl.website_source)}. ` : "No official website could be verified. "}Place found on ${esc(pl.found_on)}. Train times: ${esc(LAST.source)}.</p>`)}`;
+  // Leaflet can't size a map inside a closed section, so draw it when the section is opened.
+  $("secMap").addEventListener("toggle", () => { if ($("secMap").open) drawMap(p, pl, x.name); });
   $("detail").classList.remove("hidden");
   $("back").onclick = () => { $("detail").classList.add("hidden"); $("results").scrollIntoView({ behavior: "smooth" }); };
   $("detail").scrollIntoView({ behavior: "smooth" });
@@ -481,7 +499,6 @@ function openPlan(i) {
     download(fileName(x, p, "html"), buildOfflineHtml(x, p, r, new Date()), "text/html");
     track("saved_offline", { kind: "offline_copy", nights: p.nights, fit: r.fit, edited: (EDIT.edits || 0) > 0 });
   };
-  drawMap(p, pl, x.name);
 }
 
 // ---- Waiting for the train: a real countdown to the train home, and a "share my ride home" message
