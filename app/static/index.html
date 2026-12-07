@@ -78,6 +78,11 @@
     .timeline li.activity::before { border-color:var(--ai); }
     .timeline .time { font-weight:700; font-variant-numeric:tabular-nums; }
     .timeline .src { font-size:12px; color:var(--muted); }
+    .timeline li.dayhead { font-weight:800; color:var(--accent); padding-top:14px; }
+    .timeline li.dayhead::before { background:var(--accent); }
+    .timeline li.stay::before { border-color:#7a5bb0; }
+    .staybox { border:1px solid var(--border); border-radius:12px; padding:10px 14px; margin:10px 0; background:#fff; }
+    .search .bar select#length { flex:0 1 150px; }
     .links { display:flex; flex-wrap:wrap; gap:8px; margin-top:8px; }
     .spinner { display:inline-block; width:16px; height:16px; border:2px solid #fff; border-top-color:transparent; border-radius:50%; animation:spin .8s linear infinite; }
     @keyframes spin { to { transform:rotate(360deg); } }
@@ -87,21 +92,25 @@
 <body>
 <div class="wrap">
   <h1>🚆 TrailTrain</h1>
-  <p class="sub">Car-free day trips from NYC. Every idea is checked against the MTA timetable, so you know you can get home.</p>
+  <p class="sub">Car-free day trips and one-night getaways from NYC. Every idea is checked against the MTA timetable, so you know you can get home.</p>
   <p class="muted" style="margin:-12px 0 16px;">Heads-up: this app uses PostHog analytics and session replay, so your clicks and scrolling are recorded to help improve TrailTrain. Text you type is masked.</p>
 
   <div class="search">
-    <textarea id="q" rows="2" maxlength="500" placeholder="What kind of day trip? e.g. This Wednesday, a farm where I can feed animals"></textarea>
+    <textarea id="q" rows="2" maxlength="500" placeholder="What kind of trip? e.g. This Wednesday, a farm where I can feed animals"></textarea>
     <div class="bar">
       <select id="origin" aria-label="Starting station"><option>Loading stations…</option></select>
       <button class="ghost" id="locate" type="button" title="Pick the station nearest to you">📍 Near me</button>
+      <select id="length" aria-label="Trip length" title="Any: follows your words, and adds a night if a day is too short">
+        <option value="any">Any length</option><option value="day">Day trip</option><option value="overnight">1 night</option>
+      </select>
       <input id="date" type="date" aria-label="Date (optional)" title="Date (optional: you can also just say it)" />
-      <button class="go" id="go" type="button">Plan my day</button>
+      <button class="go" id="go" type="button">Plan my trip</button>
     </div>
     <div class="examples">
       <button class="chip" type="button">This Wednesday, a farm where I can feed animals</button>
       <button class="chip" type="button">Saturday hike with a river view, back by 7pm</button>
       <button class="chip" type="button">Beach walk on Long Island this Sunday</button>
+      <button class="chip" type="button">A cozy inn in the Hudson Valley for one night this weekend</button>
     </div>
     <p class="muted" id="loc-msg" style="margin:8px 0 0"></p>
   </div>
@@ -172,27 +181,39 @@ $("go").onclick = async () => {
   let i = 0; $("status").innerHTML = `<p class="muted">${STEPS[0]}</p>`;
   const tick = setInterval(() => { i = Math.min(i + 1, STEPS.length - 1); $("status").innerHTML = `<p class="muted">${STEPS[i]}</p>`; }, 2500);
   try {
-    const r = await api("/api/search", { text, origin: $("origin").value, date: $("date").value || null });
+    const r = await api("/api/search", { text, origin: $("origin").value, date: $("date").value || null, length: $("length").value });
     LAST = r; renderResults(r);
-    track("searched_trip", { ok: true, results: r.results.length, rejected: r.rejected.length, has_date: !!$("date").value });
+    track("searched_trip", { ok: true, results: r.results.length, rejected: r.rejected.length, retried: r.retried, has_date: !!$("date").value });
   } catch (e) {
     $("status").innerHTML = `<p class="note warn">${esc(e.message)}</p>`;
     track("searched_trip", { ok: false, status: e.status || 0 });
-  } finally { clearInterval(tick); btn.disabled = false; btn.textContent = "Plan my day"; }
+  } finally { clearInterval(tick); btn.disabled = false; btn.textContent = "Plan my trip"; }
 };
 
-const ICON = { walk: "🚶", taxi: "🚕", train: "🚆", activity: "✨" };
+const ICON = { walk: "🚶", taxi: "🚕", train: "🚆", activity: "✨", stay: "🛏" };
+
+function stayBox(x) {
+  const st = x.stay_checked || {};
+  return `<div class="staybox"><b>🛏 Where to stay</b><br>
+    ${st.verified
+      ? `${esc(st.name)} <span class="tag ai">AI suggestion</span> <span class="muted">found on ${esc(st.found_on)}</span><br>
+         ${st.website ? `<a href="${safeHref(st.website)}" target="_blank" rel="noopener">Website ↗</a> · ` : ""}<a href="${safeHref(st.url)}" target="_blank" rel="noopener">${esc(st.found_on)} ↗</a> · `
+      : `<span class="muted">No place to stay could be verified, so none is named.</span><br>`}
+    <a href="${safeHref(st.search_url)}" target="_blank" rel="noopener">More places to stay nearby (map) ↗</a>
+    <div class="muted">Book ahead: availability and prices are not checked.</div></div>`;
+}
 
 function renderResults(r) {
   const head = r.results.length
     ? `<h2>${r.results.length} trip${r.results.length > 1 ? "s" : ""} for ${esc(r.date_label)}${r.theme ? " · " + esc(r.theme) : ""}</h2>
-       <p class="muted">From ${esc(r.origin)} · leaving after ${esc(r.earliest_departure)} · every option has a verified train home (scheduled times, not live).</p>`
+       <p class="muted">From ${esc(r.origin)} · leaving after ${esc(r.earliest_departure)}${r.nights ? " · 1 night" : ""} · every option has a verified train home (scheduled times, not live).</p>`
     : `<h2>No trip I could verify for ${esc(r.date_label)}</h2>
        <p class="muted">${r.retried ? "I checked the AI's ideas, then asked it for different places, but" : "I checked the AI's ideas, but"} none can be reached by train and back that day. I won't show a trip I can't verify; the reasons are below.</p>
        <div class="fixes">
          <button class="chip" type="button" id="fixDay">Try the next day</button>
          <button class="chip" type="button" id="fixStation">Start from another station</button>
          <button class="chip" type="button" id="fixWords">Change my words</button>
+         ${r.length !== "overnight" ? `<button class="chip" type="button" id="fixNight">Try 1 night</button>` : ""}
        </div>`;
   $("status").innerHTML = head + r.notes.map((n) => `<p class="note">${esc(n)}</p>`).join("") +
     r.follow_up.map((q) => `<p class="note">❓ ${esc(q)} <span class="muted">Add it to your request and search again.</span></p>`).join("");
@@ -202,10 +223,11 @@ function renderResults(r) {
   if (!r.results.length) {
     $("fixDay").onclick = () => {
       const d = new Date(r.date + "T12:00:00"); d.setDate(d.getDate() + 1);
-      $("date").value = d.toISOString().slice(0, 10); $("go").click();
+      $("date").value = d.toISOString().slice(0, 10); track("used_fix", { fix: "next_day", retried: r.retried }); $("go").click();
     };
-    $("fixStation").onclick = () => { $("origin").scrollIntoView({ block: "center" }); $("origin").focus(); };
-    $("fixWords").onclick = () => { $("q").focus(); $("q").select(); };
+    $("fixStation").onclick = () => { track("used_fix", { fix: "station", retried: r.retried }); $("origin").scrollIntoView({ block: "center" }); $("origin").focus(); };
+    if ($("fixNight")) $("fixNight").onclick = () => { $("length").value = "overnight"; track("used_fix", { fix: "overnight", retried: r.retried }); $("go").click(); };
+    $("fixWords").onclick = () => { track("used_fix", { fix: "words", retried: r.retried }); $("q").focus(); $("q").select(); };
   }
 }
 
@@ -220,9 +242,10 @@ function card(x, i) {
       <div>
         <span class="tag">${esc(p.railroad)} · ${esc(p.station.name)}</span>
         <span class="tag">${ICON[p.access.mode]} ${p.access.minutes} min from station</span>
+        ${p.nights ? `<span class="tag">🛏 1 night${p.auto_overnight ? " (too far for a day)" : ""}</span>` : ""}
         ${x.seasonal_note ? `<span class="tag warn">⚠ season</span>` : ""}
       </div>
-      <div class="clock"><span class="muted">Leave by</span><span class="t">${esc(p.latest_leave)}</span><span class="muted">to catch the ${esc(p.last_two[0].dep)} train</span></div>
+      <div class="clock"><span class="muted">Leave by</span><span class="t">${esc(p.latest_leave)}</span><span class="muted">${p.nights ? esc(p.return_label) + ", " : ""}to catch the ${esc(p.last_two[0].dep)} train</span></div>
     </div>
   </article>`;
 }
@@ -242,23 +265,24 @@ function openPlan(i) {
     <div class="grid2" style="margin-top:12px">
       <div>
         <div class="bigclock">
-          <div class="muted">Leave ${esc(x.name)} by</div>
+          <div class="muted">Leave ${esc(x.name)}${p.nights ? " on " + esc(p.return_label) : ""} by</div>
           <div class="t">${esc(p.latest_leave)}</div>
           <div class="muted">${p.access.mode === "walk" ? "walk" : "taxi"} ${p.access.minutes} min + 15 min spare, to catch the ${esc(p.last_two[0].dep)} train${p.last_two.length > 1 ? " (the second-to-last; the last one is your backup)" : " (the only one left)"}</div>
         </div>
-        <h3>Trains home from ${esc(p.station.name)}</h3>
+        <h3>Trains home from ${esc(p.station.name)}${p.nights ? " on " + esc(p.return_label) : ""}</h3>
         <p>Suggested: <b>${esc(p.recommended_return.dep)}</b> → ${esc(p.start.name)} ${esc(p.recommended_return.arr)}<br><span class="muted">Last two of the day:</span><br>${last2}</p>
         ${p.start_note ? `<p class="note">${esc(p.start_note)}</p>` : ""}
         ${p.access.mode === "taxi" ? `<p class="note">🚕 ${p.access.km} km from the station: book a local taxi for the way back in advance; there may be none waiting.</p>` : ""}
         ${x.seasonal_note ? `<p class="note">⚠ ${esc(x.seasonal_note)} <span class="tag ai">AI note</span></p>` : ""}
         <p class="note">Opening hours: check the official website before you go.</p>
+        ${p.nights ? stayBox(x) : ""}
       </div>
       <div><div id="map"></div><p class="muted">Map © OpenStreetMap contributors</p></div>
     </div>
     ${pl.summary ? `<h3>About</h3><p>${esc(pl.summary)} <span class="muted">(<a href="${safeHref(pl.wiki_url)}" target="_blank" rel="noopener">Wikipedia</a>)</span></p>` : ""}
-    <h3>Your day</h3>
-    <ol class="timeline">${p.timeline.map((s) => `<li class="${s.kind}">
-        <span class="time">${esc(s.time)}–${esc(s.end)}</span> ${ICON[s.kind] || ""} ${esc(s.title)}
+    <h3>${p.nights ? "Your trip" : "Your day"}</h3>
+    <ol class="timeline">${p.timeline.map((s, k) => `${p.nights && (k === 0 || p.timeline[k - 1].day !== s.day) ? `<li class="dayhead">Day ${s.day} · ${esc(s.day === 1 ? LAST.date_label : p.return_label)}</li>` : ""}<li class="${s.kind}">
+        <span class="time">${esc(s.time)}${s.end ? "–" + esc(s.end) : ""}</span> ${ICON[s.kind] || ""} ${esc(s.title)}
         ${s.detail ? `<div class="muted">${esc(s.detail)}</div>` : ""}
         <div class="src">${s.kind === "activity" ? '<span class="tag ai">AI suggestion</span>' : ""}Source: ${esc(s.source)}</div></li>`).join("")}</ol>
     <h3>Check before you go</h3>

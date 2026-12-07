@@ -1,6 +1,6 @@
 # TrailTrain
 
-> **One-line pitch:** Type a few words ("this Wednesday, a farm where I can feed animals") and get 2-3 illustrated car-free day trips from NYC, each checked against the MTA timetable so you know you can get home.
+> **One-line pitch:** Type a few words ("this Wednesday, a farm where I can feed animals") and get 2-3 illustrated car-free day trips or one-night getaways from NYC, each checked against the MTA timetable so you know you can get home.
 
 - **Builder:** Emily Chen (`@EmilyCodingVer`)
 - **Pod:** Pod 5

@@ -3,7 +3,7 @@
 > Give this file to your coding agent and check that it is using these instructions. Keep the stack, commands, and ground rules current.
 
 ## 1. Project Overview
-- **What this repo builds:** TrailTrain, an agent that turns a few keywords ("this Wednesday, a farm where I can feed animals") into 2-3 illustrated day-trip plans from NYC, each verified to get you home on Metro-North or LIRR. Single-user for now; group features are out of scope until phase 2.
+- **What this repo builds:** TrailTrain, an agent that turns a few keywords ("this Wednesday, a farm where I can feed animals") into 2-3 illustrated day-trip or one-night plans from NYC, each verified to get you home on Metro-North or LIRR. Single-user for now; group features are out of scope until phase 2.
 - **Primary user & core workflow:** [See the living PRD in `docs/index.html`]
 - **Tech stack:** Python 3 standard library only (`http.server`), one vanilla HTML/JS page (Leaflet map from unpkg with SRI), stateless (nothing is stored). One LLM call (OpenRouter, `app/llm.py`) suggests places (one more only if none pass the checks); `app/places.py` checks each one on Wikipedia / OpenStreetMap and fetches Wikimedia Commons photos and the official website; `app/transit.py` reads the official MTA GTFS timetables (downloaded at startup and daily) and `app/agent.py` verifies the trip home. Every train time comes from the timetable, never from the AI.
 
@@ -13,7 +13,7 @@
 - **Run locally:** `python3 app/server.py`, then open http://localhost:8000 (needs internet: it downloads the MTA timetables at startup, about 5 MB, a few seconds). Use `PORT=8765 python3 app/server.py` if 8000 is taken.
 - **Run deterministic tests:** `python3 -m unittest discover tests`
 - **Run the live rate-limit check:** `python3 tests/live_rate_limit_check.py https://lc5909-starter.onrender.com` (expects 5 × 400, then 25 × 429; the calls are empty on purpose so none reaches the AI)
-- **Run model evals:** `python3 evals/run_eval.py <label>` runs the 10-case eval against the real model (~10 OpenRouter calls, < $0.001) and writes `evals/results-<label>.md`. Rubric: `evals/RUBRIC.md`. Run it after any change to the prompt or model in `app/llm.py`. **Out of date since Dec 6:** it still tests the old form-filling parser and will be rewritten for keyword search after the MVP.
+- **Run model evals:** `python3 evals/run_eval.py <label>` runs the 10-case eval against the real model (~10 OpenRouter calls, < $0.001) and writes `evals/results-<label>.md`. Rubric: `evals/RUBRIC.md`. Run it after any change to the prompt or model in `app/llm.py`. **Out of date since Dec 6:** it still tests the old form-filling parser (and the deleted `app/data/route.json`), so it does not run; it will be rewritten for keyword search after the MVP.
 
 ## Project Structure
 ```
@@ -23,7 +23,6 @@ app/
   llm.py               One OpenRouter call: keywords -> up to 8 candidate places; validates the model's JSON
   places.py            Wikipedia / Wikidata / OpenStreetMap / Wikimedia Commons lookups; official-website check
   transit.py           MTA Metro-North + LIRR GTFS static timetables: direct and one-change journeys
-  planner.py, data/route.json   OLD single-route planner and sample timetable; unused, kept until deletion is approved
   static/index.html    The whole UI (vanilla HTML/JS): search box, result cards, plan page with map + PostHog events
 docs/
   index.html           Product Page on GitHub Pages: pitch, living PRD, build log, PostHog snippet

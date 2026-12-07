@@ -10,6 +10,10 @@ Metro-North, Wednesday 2026-12-09 (service "WED"):
   T7  Beacon 12:00 -> Croton-Harmon 12:40              (only way back from Beacon)
   T8  Croton-Harmon 12:50 -> Grand Central 13:40
   T9  Grand Central 07:00 -> Cold Spring 08:20         (service "OTHER": does not run on 12-09)
+Metro-North, the next day, Thursday 2026-12-10 (service "THU"), for overnight trips:
+  T10 Beacon 15:00 -> Croton-Harmon 15:40,  T11 Croton-Harmon 15:50 -> Grand Central 16:40
+  T13 Beacon 17:30 -> Croton-Harmon 18:10,  T14 Croton-Harmon 18:20 -> Grand Central 19:10
+  T12 Cold Spring 17:00 -> Grand Central 18:20
 LIRR, same day:
   L1  Penn Station 07:00 -> Montauk 10:00
   L2  Montauk 15:00 -> Penn Station 18:00
@@ -46,6 +50,11 @@ MNR_TRIPS = {
     "T7": ("WED", [("42", "12:00"), ("33", "12:40")]),
     "T8": ("WED", [("33", "12:50"), ("1", "13:40")]),
     "T9": ("OTHER", [("1", "07:00"), ("39", "08:20")]),
+    "T10": ("THU", [("42", "15:00"), ("33", "15:40")]),
+    "T11": ("THU", [("33", "15:50"), ("1", "16:40")]),
+    "T12": ("THU", [("39", "17:00"), ("1", "18:20")]),
+    "T13": ("THU", [("42", "17:30"), ("33", "18:10")]),
+    "T14": ("THU", [("33", "18:20"), ("1", "19:10")]),
 }
 LIRR_STOPS = {
     "237": ("Penn Station", 40.750588, -73.993584),
@@ -64,7 +73,7 @@ def make_zip(stops, trips):
         z.writestr("stops.txt", "stop_id,stop_name,stop_lat,stop_lon,stop_url\n" + "".join(
             f"{sid},{n},{lat},{lon},https://new.mta.info/stations/{sid}\n" for sid, (n, lat, lon) in stops.items()))
         z.writestr("routes.txt", "route_id,route_long_name\nR,Hudson\n")
-        z.writestr("calendar_dates.txt", "service_id,date,exception_type\nWED,20261209,1\nOTHER,20261210,1\n")
+        z.writestr("calendar_dates.txt", "service_id,date,exception_type\nWED,20261209,1\nOTHER,20261210,1\nTHU,20261210,1\n")
         z.writestr("trips.txt", "route_id,service_id,trip_id,trip_headsign,trip_short_name\n" + "".join(
             f"R,{svc},{tid},End,{tid}\n" for tid, (svc, _) in trips.items()))
         rows = []
