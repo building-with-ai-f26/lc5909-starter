@@ -35,6 +35,7 @@ TAXI_WAIT_MIN = 10       # time to get a taxi, added to every taxi step
 DETOUR = 1.4             # road distance / straight-line distance
 TAXI_MAX_KM = math.floor(TAXI_MAX_RIDE_MIN / 60 * TAXI_KMH / DETOUR * 10) / 10  # 14.2 km straight line
 DEFAULT_DEPARTURE = "08:00"
+EARLIEST_POSSIBLE = "05:00"  # used when the user's latest departure is before the default
 MAX_OSM_LOOKUPS = 4      # Nominatim allows 1 request/second
 MAX_HOURS_LOOKUPS = 5    # opening-hours lookups per search (also Nominatim, so about 1 second each)
 DAY1_END = 18 * 60       # overnight: day 1 sightseeing until about 6pm, then check in
@@ -104,10 +105,11 @@ def rank(plan):
     return (1, -plan["on_site_minutes"])
 
 
-def plan_trip(transit, day, origin_id, place, visit_minutes, earliest, nights=0, day2_minutes=120):
+def plan_trip(transit, day, origin_id, place, visit_minutes, earliest, nights=0, day2_minutes=120, latest=None):
     """Best plan to one place, or {"ok": False, "reason": ..., "short": bool}.
 
     nights=0: there and back on `day`. nights=1: there on `day`, home on the next day's timetable.
+    latest: "HH:MM" the user must leave by; a place whose first train after `earliest` leaves later is rejected.
     "short" means the only problem was too little time on site (so an overnight trip may work).
     """
     stations = transit.nearest(place["lat"], place["lon"], limit=3, max_km=TAXI_MAX_KM)
@@ -116,7 +118,7 @@ def plan_trip(transit, day, origin_id, place, visit_minutes, earliest, nights=0,
                 "reason": f"Too far from the trains: more than a {TAXI_MAX_RIDE_MIN}-minute taxi ride "
                           "from any Metro-North or LIRR station."}
     home_day = day + timedelta(days=nights)
-    best, short = None, False
+    best, short, too_late = None, False, None
     reason = "No train runs there and back that day." if not nights else \
         f"No train there on {day.strftime('%a %b %-d')} and back on {home_day.strftime('%a %b %-d')}."
     for st in stations:
@@ -124,7 +126,14 @@ def plan_trip(transit, day, origin_id, place, visit_minutes, earliest, nights=0,
         if start is None or start["id"] == st["id"]:
             continue
         acc = access(st["km"])
-        out = [j for j in transit.journeys(day, start, st) if j["dep"] >= tr.to_min(earliest)]
+        after = [j for j in transit.journeys(day, start, st) if j["dep"] >= tr.to_min(earliest)]
+        out = [j for j in after if latest is None or j["dep"] <= tr.to_min(latest)]
+        if after and not out:
+            if too_late is None or after[0]["dep"] < too_late:  # report the closest miss
+                too_late = after[0]["dep"]
+                reason = (f"The first train from {start['name']} to {st['name']} leaves at {tr.to_hhmm(too_late)}, "
+                          f"after your latest departure ({latest}).")
+            continue
         back = transit.journeys(home_day, st, start)
         if not out or not back:
             continue
@@ -348,7 +357,7 @@ def day2_minutes(c):
     return sum(a["minutes"] for a in c["activities"] if a.get("day") == 2) or 120
 
 
-def check(cands, transit, day, origin_id, earliest, source, room, nights=0, auto_overnight=False):
+def check(cands, transit, day, origin_id, earliest, source, room, nights=0, auto_overnight=False, latest=None):
     """Verify candidates and plan each one. Returns (results, rejected); at most `room` results.
 
     auto_overnight: a day trip that only fails for lack of time is tried again with one night.
@@ -359,9 +368,9 @@ def check(cands, transit, day, origin_id, earliest, source, room, nights=0, auto
     for c in found:
         if len(results) >= room:
             break
-        plan = plan_trip(transit, day, origin_id, c["place"], c["visit_minutes"], earliest, nights, day2_minutes(c))
+        plan = plan_trip(transit, day, origin_id, c["place"], c["visit_minutes"], earliest, nights, day2_minutes(c), latest)
         if not plan["ok"] and plan.get("short") and auto_overnight and not nights:
-            longer = plan_trip(transit, day, origin_id, c["place"], c["visit_minutes"], earliest, 1, day2_minutes(c))
+            longer = plan_trip(transit, day, origin_id, c["place"], c["visit_minutes"], earliest, 1, day2_minutes(c), latest)
             if longer["ok"]:
                 plan = dict(longer, auto_overnight=True)
         if not plan["ok"]:
@@ -398,12 +407,13 @@ SHOWN = "Already shown; the user asked for different places."
 
 
 def search(text, origin_id, transit, now=None, day=None, suggest=None, may_retry=lambda: True, length="any",
-           exclude=()):
+           exclude=(), latest=None):
     """Run the whole agent. Returns {"results": [...], "rejected": [...], ...}.
 
     length: "day" or "overnight" forces the trip length; "any" follows the words (AI "nights") and lets a
     day trip that is too short become overnight. may_retry() is asked before the second AI call.
     exclude: place names already shown ("Show different places"); the AI is asked for others.
+    latest: "HH:MM" the user must leave by (only trains leaving by then count).
     """
     now = now or now_ny()
     today = now.date()
@@ -420,12 +430,14 @@ def search(text, origin_id, transit, now=None, day=None, suggest=None, may_retry
             day = today + timedelta(days=1)
             notes.append(f"No date given, so this plans for tomorrow, {day.strftime('%A %b %-d')}.")
     earliest = s["earliest_departure"] or DEFAULT_DEPARTURE
+    if latest and not s["earliest_departure"] and latest < earliest:  # "leave by 7:00" means an early start
+        earliest = EARLIEST_POSSIBLE
     if day == today:  # can't catch a train that already left
         soon = now.hour * 60 + now.minute + 15
         earliest = max(earliest, tr.to_hhmm(min(soon, 23 * 60 + 59)))
     origin = transit.stop(origin_id)
     base = {"date": day.isoformat(), "date_label": day.strftime("%A, %b %-d"), "theme": s["theme"],
-            "earliest_departure": earliest, "origin": origin["name"] if origin else None,
+            "earliest_departure": earliest, "latest_departure": latest, "origin": origin["name"] if origin else None,
             "follow_up": s["follow_up"], "notes": notes, "results": [], "rejected": [], "retried": False,
             "more": bool(exclude)}
     nights = {"day": 0, "overnight": 1}.get(length, s.get("nights", 0))
@@ -440,7 +452,7 @@ def search(text, origin_id, transit, now=None, day=None, suggest=None, may_retry
         return base
 
     source = f"MTA GTFS timetable, downloaded {transit.loaded_on} (scheduled times, not live)"
-    results, rejected = check(s["candidates"], transit, day, origin_id, earliest, source, MAX_RESULTS, nights, auto)
+    results, rejected = check(s["candidates"], transit, day, origin_id, earliest, source, MAX_RESULTS, nights, auto, latest)
 
     if not results and rejected and may_retry():
         # Fallback: one more AI call that knows what failed, so it can pick reachable places instead.
@@ -451,7 +463,7 @@ def search(text, origin_id, transit, now=None, day=None, suggest=None, may_retry
             s2 = {"candidates": []}
         seen = {c["name"].lower() for c in s["candidates"]} | excluded
         fresh = [c for c in s2["candidates"] if c["name"].lower() not in seen]
-        more, rejected2 = check(fresh, transit, day, origin_id, earliest, source, MAX_RESULTS, nights, auto)
+        more, rejected2 = check(fresh, transit, day, origin_id, earliest, source, MAX_RESULTS, nights, auto, latest)
         results, rejected = more, rejected + rejected2
         if results:
             notes.append("The first ideas could not be reached by train that day, so I asked the AI for different places.")

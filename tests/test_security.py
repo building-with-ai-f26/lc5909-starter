@@ -64,6 +64,11 @@ class SecurityTest(unittest.TestCase):
         self.assertEqual(call(self.base, "/api/search", dict(SEARCH, date="2001-01-01")), 400)
         self.assertEqual(call(self.base, "/api/search", dict(SEARCH, length="week")), 400)
 
+    def test_bad_latest_departure_refused(self):
+        self.assertEqual(call(self.base, "/api/search", dict(SEARCH, latest="25:00")), 400)
+        self.assertEqual(call(self.base, "/api/search", dict(SEARCH, latest="9am")), 400)
+        self.assertEqual(call(self.base, "/api/search", dict(SEARCH, latest="09:30")), 200)
+
     def test_bad_exclude_list_refused(self):
         self.assertEqual(call(self.base, "/api/search", dict(SEARCH, exclude="Stone Barns")), 400)
         self.assertEqual(call(self.base, "/api/search", dict(SEARCH, exclude=["x"] * 51)), 400)
