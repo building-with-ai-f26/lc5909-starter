@@ -139,8 +139,8 @@ const safeHref = (u) => (/^https?:\/\//i.test(u || "") ? esc(u) : "#");
 const track = (event, props) => { try { window.posthog && posthog.capture(event, props); } catch (e) {} };
 let STATIONS = [], LAST = null, map = null, EDIT = null;
 
-async function api(path, body) {
-  const res = await fetch(path, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {});
+async function api(path, body, signal) {
+  const res = await fetch(path, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal } : {});
   let data = {};
   try { data = await res.json(); } catch (e) {}
   if (!res.ok) { const err = new Error(data.error || "Request failed"); err.status = res.status; throw err; }
@@ -181,25 +181,39 @@ $("locate").onclick = () => {
   }, () => { $("loc-msg").textContent = "Location not available. Pick your station from the list."; }, { timeout: 8000 });
 };
 document.querySelectorAll(".chip").forEach((c) => c.onclick = () => { $("q").value = c.textContent; $("q").focus(); });
-$("q").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); $("go").click(); } });
+$("q").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); if (!SEARCH) $("go").click(); } });
 
 const STEPS = ["Reading what you want…", "Finding real places that match…", "Checking each place on Wikipedia and OpenStreetMap…", "Checking trains there and back on the MTA timetable…", "Collecting photos and official websites…"];
 
+let SEARCH = null;  // the running search's AbortController: pressing the button again while it runs stops it
+
 $("go").onclick = async () => {
+  if (SEARCH) { SEARCH.abort(); return; }  // second press = stop
   const text = $("q").value.trim();
   if (!text) { $("q").focus(); return; }
-  const btn = $("go"); btn.disabled = true; btn.innerHTML = '<span class="spinner"></span> Planning…';
+  const btn = $("go"); btn.innerHTML = '<span class="spinner"></span> Planning… tap to stop';
+  btn.title = "Stop this search and start over";
+  const ctrl = SEARCH = new AbortController(), started = Date.now();
   $("detail").classList.add("hidden"); $("results").innerHTML = "";
   let i = 0; $("status").innerHTML = `<p class="muted">${STEPS[0]}</p>`;
   const tick = setInterval(() => { i = Math.min(i + 1, STEPS.length - 1); $("status").innerHTML = `<p class="muted">${STEPS[i]}</p>`; }, 2500);
   try {
-    const r = await api("/api/search", { text, origin: $("origin").value, date: $("date").value || null, length: $("length").value });
+    const r = await api("/api/search", { text, origin: $("origin").value, date: $("date").value || null, length: $("length").value }, ctrl.signal);
     LAST = r; renderResults(r);
     track("searched_trip", { ok: true, results: r.results.length, rejected: r.rejected.length, retried: r.retried, has_date: !!$("date").value });
   } catch (e) {
-    $("status").innerHTML = `<p class="note warn">${esc(e.message)}</p>`;
-    track("searched_trip", { ok: false, status: e.status || 0 });
-  } finally { clearInterval(tick); btn.disabled = false; btn.textContent = "Plan my trip"; }
+    if (e.name === "AbortError") {
+      $("status").innerHTML = `<p class="note">Stopped. Change your words, station, date or trip length, then press <b>Plan my trip</b> again.</p>`;
+      track("searched_trip", { ok: false, stopped: true, after_s: Math.round((Date.now() - started) / 1000) });
+      $("q").focus();
+    } else {
+      $("status").innerHTML = `<p class="note warn">${esc(e.message)}</p>`;
+      track("searched_trip", { ok: false, status: e.status || 0 });
+    }
+  } finally {
+    clearInterval(tick); btn.textContent = "Plan my trip"; btn.title = "";
+    if (SEARCH === ctrl) SEARCH = null;
+  }
 };
 
 const ICON = { walk: "🚶", taxi: "🚕", train: "🚆", activity: "✨", stay: "🛏" };

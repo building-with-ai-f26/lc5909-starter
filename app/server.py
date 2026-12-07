@@ -8,6 +8,7 @@ finishes, /api/search answers 503 "loading".
 
 import json
 import os
+import socket
 import threading
 import time
 from datetime import date, timedelta
@@ -83,6 +84,23 @@ def parse_budget_left():
         return True
 
 
+def client_gone(sock):
+    """True if the browser has closed the connection (e.g. the user pressed Stop).
+    Peeks without blocking: a closed socket reads b"", an open idle one has nothing to read."""
+    try:
+        sock.setblocking(False)
+        return sock.recv(1, socket.MSG_PEEK) == b""
+    except (BlockingIOError, InterruptedError):
+        return False
+    except OSError:
+        return True
+    finally:
+        try:
+            sock.setblocking(True)
+        except OSError:
+            pass
+
+
 class Handler(BaseHTTPRequestHandler):
     def _send(self, status, body, ctype="application/json"):
         data = body if isinstance(body, bytes) else json.dumps(body).encode()
@@ -95,7 +113,10 @@ class Handler(BaseHTTPRequestHandler):
         if status == 429:
             self.send_header("Retry-After", "60")
         self.end_headers()
-        self.wfile.write(data)
+        try:
+            self.wfile.write(data)
+        except (BrokenPipeError, ConnectionResetError):
+            pass  # the browser stopped waiting (Stop button or closed tab); nothing to send to
 
     def _client_ip(self):
         # Behind Render's proxy the real client is the first X-Forwarded-For entry.
@@ -162,7 +183,10 @@ class Handler(BaseHTTPRequestHandler):
             if not parse_budget_left():
                 return self._send(429, {"error": "Daily AI limit reached. Try again tomorrow."})
             try:
-                return self._send(200, agent.search(text, origin, t, day=day, may_retry=parse_budget_left, length=length))
+                return self._send(200, agent.search(
+                    text, origin, t, day=day, length=length,
+                    # no fallback AI call if the user already pressed Stop: it would cost money for nothing
+                    may_retry=lambda: not client_gone(self.connection) and parse_budget_left()))
             except llm.LLMError as e:
                 status = 503 if "OPENROUTER_API_KEY" in str(e) else 502
                 return self._send(status, {"error": str(e)})

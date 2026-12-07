@@ -74,3 +74,46 @@ class SecurityTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class StopTest(unittest.TestCase):
+    """The Stop button closes the connection; the server must then skip the paid fallback AI call."""
+
+    def test_client_gone_detects_a_closed_connection(self):
+        import socket
+        a, b = socket.socketpair()
+        self.assertFalse(server.client_gone(a))   # open and idle
+        b.sendall(b"x")
+        self.assertFalse(server.client_gone(a))   # open with unread data
+        a.recv(1)
+        b.close()
+        self.assertTrue(server.client_gone(a))    # closed by the other side
+        a.close()
+
+    def test_stopped_search_skips_the_fallback_ai_call(self):
+        import socket
+        seen, closed, done = {}, threading.Event(), threading.Event()
+
+        def fake_search(text, origin, t, may_retry=None, **kw):
+            closed.wait(5)
+            seen["may_retry"] = may_retry()   # what the agent would get before a second AI call
+            done.set()
+            return {"results": [], "rejected": []}
+
+        httpd = ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
+        saved = server.agent.search
+        server.agent.search, server.TRANSIT["data"] = fake_search, make_transit()
+        threading.Thread(target=httpd.serve_forever, daemon=True).start()
+        try:
+            body = json.dumps(SEARCH).encode()
+            s = socket.create_connection(httpd.server_address)
+            s.sendall(b"POST /api/search HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\n"
+                      + f"Content-Length: {len(body)}\r\nX-Forwarded-For: 10.9.9.9\r\n\r\n".encode() + body)
+            s.close()        # the user pressed Stop
+            closed.set()
+            self.assertTrue(done.wait(5))
+            self.assertFalse(seen["may_retry"])
+        finally:
+            server.agent.search = saved
+            server.TRANSIT["data"] = None
+            httpd.shutdown()
