@@ -58,6 +58,34 @@ def access(km):
     return {"mode": "taxi", "km": round(road, 1), "minutes": math.ceil(road / TAXI_KMH * 60) + TAXI_WAIT_MIN}
 
 
+# ---- Cost estimate (not official). The GTFS feeds have no fares, so the off-peak one-way train fare is
+# fitted to straight-line distance on MTA's Jan 4, 2026 Metro-North fares from Grand Central:
+# White Plains $10.25, Cold Spring $16.00, Poughkeepsie $21.00 (all within $1). LIRR uses the same curve,
+# not yet checked against LIRR's own zone fares (shown as a rougher estimate).
+FARE_BASE, FARE_PER_KM, FARE_MAX = 5.36, 0.144, 26.0
+TAXI_START, TAXI_PER_KM, TAXI_MIN = 4.0, 2.0, 10.0   # rough suburban taxi per ride, before tip
+FARES_URL = "https://www.mta.info/fares-tolls/lirr-metro-north"  # official fares for both railroads
+
+
+def train_fare(km_between_stations):
+    """Estimated adult off-peak one-way fare in dollars, rounded to $0.25."""
+    return round(min(FARE_MAX, FARE_BASE + FARE_PER_KM * km_between_stations) * 4) / 4
+
+
+def taxi_fare(road_km):
+    return round(max(TAXI_MIN, TAXI_START + TAXI_PER_KM * road_km))
+
+
+def cost(plan):
+    """Round-trip estimate for one adult: off-peak train both ways, plus a taxi each way if needed."""
+    st, start = plan["station"], plan["start"]
+    one_way = train_fare(tr.km(st["lat"], st["lon"], start["lat"], start["lon"]))
+    taxi = taxi_fare(plan["access"]["km"]) * 2 if plan["access"]["mode"] == "taxi" else 0
+    return {"train_one_way": one_way, "train_round_trip": one_way * 2, "taxi_round_trip": taxi,
+            "total": round(one_way * 2 + taxi), "estimate": True, "fares_url": FARES_URL,
+            "calibrated": st["agency"] == "MNR"}
+
+
 def _journey(j):
     return {
         "dep": tr.to_hhmm(j["dep"]), "arr": tr.to_hhmm(j["arr"]), "dep_min": j["dep"], "arr_min": j["arr"],
@@ -131,6 +159,7 @@ def plan_trip(transit, day, origin_id, place, visit_minutes, earliest, nights=0,
             "day2_start_min": DAY2_START if nights else None, "day1_end_min": DAY1_END if nights else None,
         }
         cand["enough_time"] = nights > 0 or on_site >= visit_minutes
+        cand["cost"] = cost(cand)
         if best is None or rank(cand) < rank(best):
             best = cand
     if best:

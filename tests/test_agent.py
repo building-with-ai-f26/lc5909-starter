@@ -334,6 +334,25 @@ class ResolveTest(StubbedWeb):
         self.assertEqual((len(found), len(missing), len(skipped)), (0, agent.MAX_OSM_LOOKUPS, 2))
 
 
+class CostTest(unittest.TestCase):
+    def test_train_fare_matches_mta_2026_off_peak_fares(self):
+        gct = (40.752998, -73.977056)
+        for (lat, lon), official in [((41.033, -73.775), 10.25), ((41.4153, -73.9581), 16.00), ((41.7066, -73.9380), 21.00)]:
+            est = agent.train_fare(agent.tr.km(*gct, lat, lon))
+            self.assertLessEqual(abs(est - official), 1.0, (lat, est, official))
+        self.assertEqual(agent.train_fare(1000), agent.FARE_MAX)
+        self.assertEqual(agent.train_fare(50) * 4 % 1, 0)  # quarters
+
+    def test_plan_cost_adds_taxi_both_ways(self):
+        t = make_transit()
+        walk = agent.plan_trip(t, DAY, "MNR:1", COLD_SPRING_TRAIL, 180, "07:30")["cost"]
+        self.assertEqual(walk["taxi_round_trip"], 0)
+        self.assertEqual(walk["total"], round(walk["train_one_way"] * 2))
+        taxi = agent.plan_trip(t, DAY, "MNR:1", MONTAUK_POINT, 120, "06:30")["cost"]
+        self.assertGreaterEqual(taxi["taxi_round_trip"], 2 * agent.TAXI_MIN)
+        self.assertTrue(walk["estimate"] and walk["calibrated"] and not taxi["calibrated"])
+
+
 class AccessTest(unittest.TestCase):
     def test_walk_then_taxi(self):
         self.assertEqual(agent.access(1.0)["mode"], "walk")
