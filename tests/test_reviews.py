@@ -180,11 +180,24 @@ class PopularTest(unittest.TestCase):
         ]
         got = memory.popular()
         self.assertEqual([p["name"] for p in got], ["Stone Barns", "Dia Beacon"])  # most travelers first
+        self.assertFalse(any("user_id" in p for p in got))
         sb, dia = got
         self.assertEqual((sb["travelers"], sb["stay_minutes"], sb["stay_source"]), (2, 240, "reviews"))
         self.assertEqual((dia["stay_minutes"], dia["stay_source"]), (150, "planned"))
         self.assertEqual(sb["photo"], "https://upload.wikimedia.org/s.jpg")
         self.assertFalse({"user_id", "id"} & set(sb))
+
+    def test_people_in_the_last_7_days(self):
+        from datetime import date
+        memory.request = lambda *a, **kw: [
+            {"user_id": "u1", "place_key": "farm", "place_name": "Farm", "trip_date": "2026-12-06", "created_at": "5", "plan": {}},
+            {"user_id": "u1", "place_key": "farm", "place_name": "Farm", "trip_date": "2026-12-03", "created_at": "4", "plan": {}},  # same person
+            {"user_id": "u2", "place_key": "farm", "place_name": "Farm", "trip_date": "2026-12-01", "created_at": "3", "plan": {}},  # 7 days ago
+            {"user_id": "u3", "place_key": "farm", "place_name": "Farm", "trip_date": "2026-11-30", "created_at": "2", "plan": {}},  # too old
+            {"user_id": "u4", "place_key": "farm", "place_name": "Farm", "trip_date": "2026-12-12", "created_at": "1", "plan": {}},  # future
+        ]
+        farm = memory.popular(today=date(2026, 12, 7))[0]
+        self.assertEqual((farm["travelers"], farm["travelers_week"]), (5, 2))
 
     def test_first_sentence(self):
         self.assertEqual(server.first_sentence("Jones Beach is a park in the U.S. state of New York. More."),

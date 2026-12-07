@@ -36,6 +36,7 @@
     .popcard .pb { padding:10px 14px 14px; display:flex; flex-direction:column; gap:4px; }
     .popcard .about { color:var(--muted); font-size:13px; display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; }
     .popcard .stat { font-size:13px; color:var(--ice-text); font-weight:600; }
+    .popcard .week { font-size:13px; color:var(--accent); font-weight:600; }
     .badge { display:inline-block; font-size:11px; font-weight:700; letter-spacing:.03em; color:var(--ice-text); background:var(--ice-soft); border-radius:999px; padding:1px 8px; }
     .from { font-size:13px; color:var(--muted); }
     .wrap { max-width:980px; margin:0 auto; padding:28px 16px 80px; }
@@ -1072,6 +1073,8 @@ async function loadPopular() {
       ${p.photo ? `<img src="${safeHref(p.photo)}" alt="${esc(p.name)}" loading="lazy" />` : `<div class="noimg">🌲</div>`}
       <div class="pb"><b>${esc(p.name)}</b>${p.town ? `<span class="muted">${esc(p.town)}</span>` : ""}
         ${p.about ? `<span class="about">${esc(p.about)}</span>` : ""}
+        <span class="week">${p.demo ? "📅 Demo · weekly visits will show here" : p.travelers_week
+          ? `📅 ${p.travelers_week} ${p.travelers_week > 1 ? "people" : "person"} went in the last 7 days` : "📅 No one in the last 7 days yet"}</span>
         <span class="stat">${p.travelers ? `👥 ${p.travelers} traveler${p.travelers > 1 ? "s" : ""}` : `<span class="badge">DEMO</span>`}
           ${p.stay_minutes ? ` · ⏱ ${p.stay_source === "reviews" ? "stayed" : p.stay_source === "planned" ? "planned" : "typical visit"} ~${hours(p.stay_minutes)}` : ""}</span></div></button>`).join("");
     $("popular").querySelectorAll("[data-pop]").forEach((b) => b.onclick = () => {
