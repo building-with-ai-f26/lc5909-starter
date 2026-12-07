@@ -352,6 +352,12 @@ function openPlan(i) {
     <p class="muted">Drag ⠿ (or use ↑ ↓) to reorder activities${p.nights ? ", including between Day 1 and Day 2" : ""}; −/+ changes how long you stay. Times and the train home update as you go. <button class="ghost" id="resetTl" type="button" style="min-height:30px;padding:2px 10px">Reset</button></p>
     <div id="fit"></div>
     <ol class="timeline" id="tl"></ol>
+    <h3>Take it with you</h3>
+    <div class="links">
+      <button class="btn" id="dlIcs" type="button">📅 Add train alarms to my calendar</button>
+      <button class="btn ghost" id="dlHtml" type="button">💾 Save an offline copy</button>
+    </div>
+    <p class="muted">The calendar file has alarms before your train out, before you need to leave, and for the train home (with the last train as backup). It follows your edited plan. The offline copy opens without internet.</p>
     <h3>Check before you go</h3>
     <div class="links">
       ${pl.website ? `<a class="btn" href="${safeHref(pl.website)}" target="_blank" rel="noopener">Official website ↗</a>` : ""}
@@ -368,7 +374,90 @@ function openPlan(i) {
   EDIT.acts = EDIT.orig.map((a) => ({ ...a }));
   $("resetTl").onclick = () => { EDIT.acts = EDIT.orig.map((a) => ({ ...a })); renderTimeline(); edited("reset"); };
   renderTimeline();
+  $("dlIcs").onclick = () => download(fileName(x, p, "ics"), buildIcs(x, p, retime(p, EDIT.acts), new Date()), "text/calendar");
+  $("dlHtml").onclick = () => download(fileName(x, p, "html"), buildOfflineHtml(x, p, retime(p, EDIT.acts), new Date()), "text/html");
   drawMap(p, pl, x.name);
+}
+
+// ---- Offline pack: a calendar file with alarms, and a single-file copy of the plan. Built in the browser.
+function download(name, text, type) {
+  const url = URL.createObjectURL(new Blob([text], { type: type + ";charset=utf-8" }));
+  const a = document.createElement("a"); a.href = url; a.download = name; document.body.appendChild(a); a.click();
+  setTimeout(() => { URL.revokeObjectURL(url); a.remove(); }, 1000);
+}
+
+function fileName(x, p, ext) {
+  return `trailtrain-${x.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40)}-${p.date}.${ext}`;
+}
+
+const NY_TZ = ["BEGIN:VTIMEZONE", "TZID:America/New_York",
+  "BEGIN:DAYLIGHT", "TZOFFSETFROM:-0500", "TZOFFSETTO:-0400", "TZNAME:EDT", "DTSTART:19700308T020000", "RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=2SU", "END:DAYLIGHT",
+  "BEGIN:STANDARD", "TZOFFSETFROM:-0400", "TZOFFSETTO:-0500", "TZNAME:EST", "DTSTART:19701101T020000", "RRULE:FREQ=YEARLY;BYMONTH=11;BYDAY=1SU", "END:STANDARD",
+  "END:VTIMEZONE"];
+
+function icsText(s) { return String(s).replace(/\\/g, "\\\\").replace(/;/g, "\\;").replace(/,/g, "\\,").replace(/\r?\n/g, "\\n"); }
+
+function icsFold(line) {  // lines over 75 octets continue on the next line after a space (RFC 5545)
+  const out = []; let cur = "", n = 0;
+  for (const ch of line) {
+    const b = new TextEncoder().encode(ch).length;
+    if (n + b > 73) { out.push(cur); cur = " "; n = 1; }
+    cur += ch; n += b;
+  }
+  return [...out, cur].join("\r\n");
+}
+
+// "YYYY-MM-DD" + minutes after midnight (may be >= 24h for trains after midnight) -> local "YYYYMMDDTHHMM00"
+function icsTime(day, min) {
+  const d = new Date(day + "T00:00:00Z"); d.setUTCMinutes(min);
+  return d.toISOString().slice(0, 16).replace(/[-:]/g, "") + "00";
+}
+
+function buildIcs(x, p, r, now) {
+  const toMin = (t) => { const [h, m] = t.split(":").map(Number); return h * 60 + m; };
+  const lastDay = p.nights ? p.return_date : p.date;
+  const stamp = now.toISOString().replace(/[-:]/g, "").slice(0, 15) + "Z";
+  const legs = (j) => j.legs.map((l) => `Train ${l.train}: ${l.from} ${l.dep} -> ${l.to} ${l.arr}`).join("\n");
+  const note = `Scheduled MTA times, not live. Check ${p.schedule_url || "the MTA TrainTime app"} on the day.`;
+  const events = [];
+  const ev = (key, title, day, start, end, desc, alarmMin) => events.push([
+    "BEGIN:VEVENT", `UID:${p.date}-${key}-${stamp}@trailtrain`, `DTSTAMP:${stamp}`,
+    `DTSTART;TZID=America/New_York:${icsTime(day, start)}`, `DTEND;TZID=America/New_York:${icsTime(day, Math.max(end, start + 5))}`,
+    `SUMMARY:${icsText(title)}`, `DESCRIPTION:${icsText(desc)}`,
+    ...(alarmMin != null ? ["BEGIN:VALARM", "ACTION:DISPLAY", `DESCRIPTION:${icsText(title)}`, `TRIGGER:-PT${alarmMin}M`, "END:VALARM"] : []),
+    "END:VEVENT"]);
+  const out = p.outbound, arrOut = out.arr_min >= out.dep_min ? out.arr_min : out.arr_min + 1440;
+  ev("out", `🚆 Train to ${p.station.name} (${x.name})`, p.date, out.dep_min, arrOut, `${legs(out)}\nFrom ${p.start.name}. ${p.start_note || ""}\n${note}`, 30);
+  const leave = r.train.dep_min - p.access.minutes - p.buffer_min;
+  ev("leave", `⏰ Leave ${x.name} now`, lastDay, leave, leave + 15,
+    `${p.access.mode === "walk" ? "Walk" : "Taxi"} about ${p.access.minutes} min to ${p.station.name} for the ${r.train.dep} train, with ${p.buffer_min} min spare.`, 15);
+  const back = r.train, backArr = back.arr_min >= back.dep_min ? back.arr_min : back.arr_min + 1440;
+  ev("home", `🚆 Train home ${back.dep} from ${p.station.name}`, lastDay, back.dep_min, backArr, `${legs(back)}\n${note}`, 0);
+  const last = p.last_two[p.last_two.length - 1];
+  if (last.dep_min !== back.dep_min) {
+    ev("backup", `🆘 Backup: last train home ${last.dep}`, lastDay, last.dep_min, last.dep_min + 10,
+      `Only if you miss the ${back.dep}. ${legs(last)}\n${note}`, null);
+  }
+  return ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//TrailTrain//Day trips from NYC//EN", "CALSCALE:GREGORIAN", "METHOD:PUBLISH",
+    ...NY_TZ, ...events.flat(), "END:VCALENDAR"].map(icsFold).join("\r\n") + "\r\n";
+}
+
+function buildOfflineHtml(x, p, r, now) {
+  const pl = x.place, st = x.stay_checked || {};
+  const wx = (p.weather && p.weather.days || []).map((d) => `<li>${esc(d.date)}: ${d.emoji} ${esc(d.label)}, ${Math.round(d.tmax_c * 9 / 5 + 32)}°/${Math.round(d.tmin_c * 9 / 5 + 32)}°F (${d.tmax_c}°/${d.tmin_c}°C), ${d.rain_pct ?? 0}% rain, sunset ${esc(d.sunset)}</li>`).join("");
+  const steps = r.steps.map((s, k) => `${p.nights && (k === 0 || r.steps[k - 1].day !== s.day) ? `<li class="d">Day ${s.day}</li>` : ""}<li><b>${esc(s.time)}${s.end ? "–" + esc(s.end) : ""}</b> ${esc(s.title)}${s.detail ? ` <i>${esc(s.detail)}</i>` : ""}</li>`).join("");
+  const link = (u, t) => u ? `<li><a href="${safeHref(u)}">${esc(t)}</a> <small>${esc(u)}</small></li>` : "";
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${esc(x.name)} · TrailTrain</title><style>body{font:16px/1.5 system-ui,sans-serif;max-width:680px;margin:20px auto;padding:0 16px;color:#1f2a24}
+.clock{background:#2f6b4f;color:#fff;border-radius:12px;padding:12px 14px}.clock b{font-size:30px}ol{padding-left:20px}li.d{list-style:none;font-weight:800;margin-top:10px;color:#2f6b4f}small{color:#667}</style></head><body>
+<h1>${esc(x.name)}</h1><p>${esc(x.town)} · ${esc(p.date)}${p.nights ? " to " + esc(p.return_date) + " (1 night)" : ""} · from ${esc(p.start.name)}</p>
+<div class="clock">Leave by <b>${hhmm(r.train.dep_min - p.access.minutes - p.buffer_min)}</b>${p.nights ? " on " + esc(p.return_label) : ""} for the ${esc(r.train.dep)} train from ${esc(p.station.name)}.<br>Backup: the last train at ${esc(p.last_two[p.last_two.length - 1].dep)}.</div>
+<h2>Your plan</h2><ol>${steps}</ol>
+${p.nights ? `<h2>Where to stay</h2><p>${st.verified ? esc(st.name) + " (AI suggestion, found on " + esc(st.found_on) + "; check availability)" : "Not verified: find a place near " + esc(x.town)}</p>` : ""}
+${wx ? `<h2>Weather forecast</h2><ul>${wx}</ul>` : ""}
+<h2>Links (need internet)</h2><ul>${link(pl.website, "Official website")}${link(p.schedule_url, p.railroad + " schedules")}${link(st.website, "Place to stay")}</ul>
+<p><small>Saved ${esc(now.toISOString().slice(0, 16).replace("T", " "))} UTC from TrailTrain. Train times come from the MTA timetable (scheduled, not live); activities are AI suggestions. Check opening hours on the official website.</small></p>
+</body></html>`;
 }
 
 // ---- Editable timeline: activities can be reordered and resized; train times always come from the plan's timetable data.
