@@ -152,6 +152,11 @@
       <button class="chip" type="button">A cozy inn in the Hudson Valley for one night this weekend</button>
     </div>
     <p class="muted" id="loc-msg" style="margin:8px 0 0"></p>
+    <div id="memory" class="hidden" style="margin-top:10px">
+      <div class="muted" style="font-size:13px">Your recent searches</div>
+      <div class="examples" id="recent"></div>
+      <p class="muted" style="font-size:12px;margin:6px 0 0">TrailTrain remembers your station, trip length, °F/°C and last 10 searches under an anonymous ID (no name, no email). <button class="ghost" id="forget" type="button" style="min-height:28px;padding:2px 10px;font-size:12px">Forget me</button></p>
+    </div>
   </div>
 
   <div id="status" class="status"></div>
@@ -184,6 +189,7 @@ async function loadStations(tries = 0) {
         .map((s) => `<option value="${esc(s.id)}">${esc(s.name)}</option>`).join("") + "</optgroup>").join("");
     const gc = STATIONS.find((s) => s.agency === "MNR" && s.name === "Grand Central");
     $("origin").value = gc ? gc.id : STATIONS[0].id;
+    applyPrefs();
   } catch (e) {
     if (tries < 20) setTimeout(() => loadStations(tries + 1), 3000);
     $("origin").innerHTML = "<option>Loading MTA timetable…</option>";
@@ -205,6 +211,7 @@ $("locate").onclick = () => {
     $("origin").value = best.s.id;
     $("loc-msg").textContent = `Starting from ${best.s.name} (${best.d.toFixed(1)} km from you).` + (best.d > 15 ? " You seem to be outside NYC, so this is the closest NYC station." : "");
     track("used_location", { km: Math.round(best.d) });
+    savePrefs();
   }, () => { $("loc-msg").textContent = "Location not available. Pick your station from the list."; }, { timeout: 8000 });
 };
 document.querySelectorAll(".chip").forEach((c) => c.onclick = () => { $("q").value = c.textContent; $("q").focus(); });
@@ -234,6 +241,11 @@ async function runSearch(more) {
     const r = await api("/api/search", { text, origin: $("origin").value, date: $("date").value || null, length: $("length").value, exclude }, ctrl.signal);
     for (const x of [...r.results, ...r.rejected]) if (!SHOWN.includes(x.name)) SHOWN.push(x.name);
     LAST = r; renderResults(r);
+    if (MEM.on && !more) {  // the server saves it too; show it now without another request
+      MEM.recent = [{ text, origin: $("origin").value, length: $("length").value, trip_date: r.date },
+        ...MEM.recent.filter((x) => x.text !== text)].slice(0, 10);
+      renderRecent(MEM.recent);
+    }
     track("searched_trip", { ok: true, results: r.results.length, rejected: r.rejected.length, retried: r.retried, has_date: !!$("date").value, more, batch: BATCH, from_follow_up: fromFollowUp });
   } catch (e) {
     if (e.name === "AbortError") {
@@ -616,7 +628,7 @@ function renderWeather(p) {
         <button type="button" data-unit="1">°${UNIT === "F" ? "C" : "F"}</button></div>
       <div class="muted" style="font-size:12px;margin-top:6px">${esc(d.date)} · ${esc(w.source)}</div></div>`;
   const box = el.querySelector(".mood");
-  const flip = () => { UNIT = UNIT === "F" ? "C" : "F"; renderWeather(p); };
+  const flip = () => { UNIT = UNIT === "F" ? "C" : "F"; renderWeather(p); savePrefs(); };
   box.onclick = (e) => {
     const b = e.target.closest("button");
     if (b && b.dataset.day) { WXDAY = +b.dataset.day; return renderWeather(p); }
@@ -708,7 +720,58 @@ function drawMap(p, pl, name) {
   map.fitBounds([st, pt], { padding: [40, 40], maxZoom: 15 });
 }
 
+// ---- Memory: preferences and recent searches live in Supabase, keyed by an anonymous ID in an HttpOnly
+// cookie set by the server. Nothing is kept in localStorage. If memory is off, the page works the same.
+const MEM = { on: false, prefs: {}, ready: false, timer: null, recent: [] };
+
+async function loadMemory() {
+  try {
+    const m = await api("/api/me");
+    MEM.on = m.memory; MEM.prefs = m.prefs || {};
+    MEM.recent = m.searches || []; renderRecent(MEM.recent);
+  } catch (e) { MEM.on = false; }
+  MEM.ready = true; applyPrefs();
+}
+
+function applyPrefs() {
+  const pr = MEM.prefs;
+  if (pr.origin && STATIONS.some((s) => s.id === pr.origin)) $("origin").value = pr.origin;
+  if (pr.length) $("length").value = pr.length;
+  if (pr.unit) UNIT = pr.unit;
+}
+
+function savePrefs() {
+  if (!MEM.on || !MEM.ready) return;
+  MEM.prefs = { origin: $("origin").value, length: $("length").value, unit: UNIT };
+  clearTimeout(MEM.timer);  // wait until the user stops changing things
+  MEM.timer = setTimeout(() => api("/api/prefs", { prefs: MEM.prefs }).catch(() => {}), 600);
+}
+
+function renderRecent(list) {
+  $("memory").classList.toggle("hidden", !MEM.on);
+  $("recent").innerHTML = list.length ? list.map((x, i) => `<button class="chip" type="button" data-recent="${i}" title="${esc((x.trip_date || "") + " · " + (x.length || "any"))}">↺ ${esc(x.text.length > 60 ? x.text.slice(0, 57) + "…" : x.text)}</button>`).join("")
+    : `<span class="muted" style="font-size:13px">None yet. Your searches will show up here next time.</span>`;
+  $("recent").querySelectorAll("[data-recent]").forEach((b) => b.onclick = () => {
+    if (SEARCH) return;
+    const x = list[+b.dataset.recent];
+    $("q").value = x.text;
+    if (x.origin && STATIONS.some((s) => s.id === x.origin)) $("origin").value = x.origin;
+    if (x.length) $("length").value = x.length;
+    runSearch(false);
+  });
+}
+
+$("origin").addEventListener("change", savePrefs);
+$("length").addEventListener("change", savePrefs);
+$("forget").onclick = async () => {
+  if (!confirm("Delete your saved preferences and search history? This can't be undone.")) return;
+  try { await api("/api/forget", {}); } catch (e) {}
+  MEM.prefs = {}; MEM.recent = []; renderRecent([]); $("memory").classList.add("hidden"); MEM.on = false;
+  $("loc-msg").textContent = "Done: your saved preferences and searches were deleted.";
+};
+
 loadStations();
+loadMemory();
 </script>
 </body>
 </html>

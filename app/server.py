@@ -8,6 +8,8 @@ finishes, /api/search answers 503 "loading".
 
 import json
 import os
+import uuid
+from http.cookies import SimpleCookie
 import socket
 import threading
 import time
@@ -19,6 +21,7 @@ from urllib.parse import urlparse
 
 import agent
 import llm
+import memory
 import transit
 
 HERE = Path(__file__).parent
@@ -28,7 +31,10 @@ HOST = os.environ.get("HOST", "127.0.0.1")  # set HOST=0.0.0.0 when deployed
 
 # Abuse limits (see SECURITY.md). No database, so these are per server process.
 MAX_BODY_BYTES = 10_000
-RATE_LIMITS = {"search": (5, 60)}  # bucket: (requests, per seconds) per client IP; each search = 1 AI call
+RATE_LIMITS = {"search": (5, 60),   # bucket: (requests, per seconds) per client IP; each search = 1 AI call
+               "memory": (30, 60)}  # saving preferences / forgetting: Supabase writes, no AI
+COOKIE = "tt_uid"                     # anonymous user ID (random UUID), HttpOnly: page scripts can't read it
+COOKIE_AGE = 365 * 24 * 3600
 PARSE_DAILY_CAP = int(os.environ.get("PARSE_DAILY_CAP", "200"))  # AI calls per day, all users; caps OpenRouter spend
 REFRESH_SEC = 24 * 3600
 llm.load_env()
@@ -101,6 +107,14 @@ def client_gone(sock):
             pass
 
 
+def remember_search(uid, text, origin, length, trip_date):
+    """Add a search to the user's history (runs in the background; a failure only loses that entry)."""
+    try:
+        memory.add_search(uid, text, origin, length, trip_date)
+    except memory.StoreError as e:
+        print("Could not save search history:", e)
+
+
 class Handler(BaseHTTPRequestHandler):
     def _send(self, status, body, ctype="application/json"):
         data = body if isinstance(body, bytes) else json.dumps(body).encode()
@@ -112,6 +126,9 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Referrer-Policy", "no-referrer")
         if status == 429:
             self.send_header("Retry-After", "60")
+        cookie, self._set_cookie = getattr(self, "_set_cookie", None), None
+        if cookie:
+            self.send_header("Set-Cookie", cookie)
         self.end_headers()
         try:
             self.wfile.write(data)
@@ -123,6 +140,27 @@ class Handler(BaseHTTPRequestHandler):
         # A client can fake this header; PARSE_DAILY_CAP still bounds spend (SECURITY.md).
         fwd = self.headers.get("X-Forwarded-For", "")
         return fwd.split(",")[0].strip() or self.client_address[0]
+
+    def _uid(self, create=False):
+        """The anonymous user ID from the cookie. Only a well-formed UUID is accepted; with create=True a
+        new one is issued. The ID is never taken from the request body."""
+        c = SimpleCookie()
+        try:
+            c.load(self.headers.get("Cookie", ""))
+        except Exception:
+            pass
+        uid = c[COOKIE].value if COOKIE in c else ""
+        if memory.UUID_RE.match(uid):
+            return uid
+        if not create:
+            return None
+        uid = str(uuid.uuid4())
+        self._set_cookie = self._cookie(uid, COOKIE_AGE)
+        return uid
+
+    def _cookie(self, value, age):
+        secure = "; Secure" if self.headers.get("X-Forwarded-Proto", "") == "https" else ""
+        return f"{COOKIE}={value}; Max-Age={age}; Path=/; HttpOnly; SameSite=Lax{secure}"
 
     def _body(self):
         n = int(self.headers.get("Content-Length") or 0)
@@ -144,12 +182,20 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, {"stations": [
                 {k: s[k] for k in ("id", "name", "agency", "lat", "lon")} for s in t.origins()
             ], "loaded_on": t.loaded_on})
+        if parts == ["api", "me"]:
+            uid = self._uid(create=True)
+            if not memory.configured():
+                return self._send(200, {"memory": False, "prefs": {}, "searches": []})
+            try:
+                return self._send(200, dict(memory.load(uid), memory=True))
+            except memory.StoreError:
+                return self._send(200, {"memory": False, "prefs": {}, "searches": [], "error": "Memory is unavailable."})
         self._send(404, {"error": "Not found"})
 
     def do_POST(self):
         parts = urlparse(self.path).path.strip("/").split("/")
         ip = self._client_ip()
-        bucket = "search"
+        bucket = "search" if parts == ["api", "search"] else "memory"
         if rate_limited(bucket, ip):
             return self._send(429, {"error": "Too many requests. Wait a minute and try again."})
         try:
@@ -187,13 +233,39 @@ class Handler(BaseHTTPRequestHandler):
             if not parse_budget_left():
                 return self._send(429, {"error": "Daily AI limit reached. Try again tomorrow."})
             try:
-                return self._send(200, agent.search(
+                result = agent.search(
                     text, origin, t, day=day, length=length, exclude=exclude,
                     # no fallback AI call if the user already pressed Stop: it would cost money for nothing
-                    may_retry=lambda: not client_gone(self.connection) and parse_budget_left()))
+                    may_retry=lambda: not client_gone(self.connection) and parse_budget_left())
             except llm.LLMError as e:
                 status = 503 if "OPENROUTER_API_KEY" in str(e) else 502
                 return self._send(status, {"error": str(e)})
+            uid = self._uid()
+            if uid and memory.configured() and not exclude:  # a new search, not "show different places"
+                threading.Thread(target=remember_search, daemon=True,
+                                 args=(uid, text, origin, length, result.get("date"))).start()
+            return self._send(200, result)
+
+        if parts == ["api", "prefs"]:
+            uid = self._uid()
+            if not uid or not memory.configured():
+                return self._send(409, {"error": "Memory is off."})
+            prefs = memory.clean_prefs(body.get("prefs"), lambda o: bool(TRANSIT["data"] and TRANSIT["data"].stop(o)))
+            try:
+                memory.save_prefs(uid, prefs)
+            except memory.StoreError:
+                return self._send(502, {"error": "Could not save. Try again later."})
+            return self._send(200, {"prefs": prefs})
+
+        if parts == ["api", "forget"]:
+            uid = self._uid()
+            if uid and memory.configured():
+                try:
+                    memory.forget(uid)
+                except memory.StoreError:
+                    return self._send(502, {"error": "Could not delete. Try again later."})
+            self._set_cookie = self._cookie("", 0)  # drop the ID too; a new one is issued next visit
+            return self._send(200, {"forgotten": True})
 
         self._send(404, {"error": "Not found"})
 
