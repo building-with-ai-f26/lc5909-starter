@@ -124,6 +124,9 @@ def plan_trip(transit, day, origin_id, place, visit_minutes, earliest, nights=0,
             "last_two": [_journey(b) for b in back[-2:]],
             "travel_minutes": go["arr"] - go["dep"] + acc["minutes"],
             "return_date": home_day.isoformat(), "return_label": home_day.strftime("%a %b %-d"),
+            # minute values the page needs to re-time the day when the user reorders or resizes activities
+            "latest_leave_min": latest_leave, "buffer_min": BUFFER_MIN,
+            "day2_start_min": DAY2_START if nights else None, "day1_end_min": DAY1_END if nights else None,
         }
         cand["enough_time"] = nights > 0 or on_site >= visit_minutes
         if best is None or rank(cand) < rank(best):

@@ -81,6 +81,18 @@
     .timeline li.dayhead { font-weight:800; color:var(--accent); padding-top:14px; }
     .timeline li.dayhead::before { background:var(--accent); }
     .timeline li.stay::before { border-color:#7a5bb0; }
+    .timeline li.activity { display:flex; gap:6px; align-items:flex-start; }
+    .timeline li.activity .grow { flex:1; min-width:0; }
+    .handle { cursor:grab; touch-action:none; user-select:none; -webkit-user-select:none; font-size:20px; line-height:1; color:var(--muted); padding:2px 6px; border-radius:6px; }
+    .handle:active { cursor:grabbing; }
+    .timeline li.dragging { opacity:.75; background:var(--ai-soft); border-radius:10px; box-shadow:0 4px 14px rgba(0,0,0,.12); }
+    .actbtns { display:flex; gap:4px; flex-wrap:wrap; margin-top:4px; }
+    .actbtns button { background:#fff; border:1px solid var(--border); border-radius:8px; min-width:36px; min-height:32px; font-size:13px; cursor:pointer; color:var(--text); }
+    .actbtns button:disabled { opacity:.35; cursor:default; }
+    .fit { border-radius:10px; padding:8px 12px; margin:8px 0; font-size:14px; }
+    .fit.ok { background:var(--accent-soft); color:var(--accent); }
+    .fit.later, .fit.last { background:var(--warn-soft); color:var(--warn); }
+    .fit.miss { background:#fde2e1; color:#a32020; }
     .staybox { border:1px solid var(--border); border-radius:12px; padding:10px 14px; margin:10px 0; background:#fff; }
     .search .bar select#length { flex:0 1 150px; }
     .links { display:flex; flex-wrap:wrap; gap:8px; margin-top:8px; }
@@ -125,7 +137,7 @@ const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const safeHref = (u) => (/^https?:\/\//i.test(u || "") ? esc(u) : "#");
 const track = (event, props) => { try { window.posthog && posthog.capture(event, props); } catch (e) {} };
-let STATIONS = [], LAST = null, map = null;
+let STATIONS = [], LAST = null, map = null, EDIT = null;
 
 async function api(path, body) {
   const res = await fetch(path, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {});
@@ -281,10 +293,9 @@ function openPlan(i) {
     </div>
     ${pl.summary ? `<h3>About</h3><p>${esc(pl.summary)} <span class="muted">(<a href="${safeHref(pl.wiki_url)}" target="_blank" rel="noopener">Wikipedia</a>)</span></p>` : ""}
     <h3>${p.nights ? "Your trip" : "Your day"}</h3>
-    <ol class="timeline">${p.timeline.map((s, k) => `${p.nights && (k === 0 || p.timeline[k - 1].day !== s.day) ? `<li class="dayhead">Day ${s.day} · ${esc(s.day === 1 ? LAST.date_label : p.return_label)}</li>` : ""}<li class="${s.kind}">
-        <span class="time">${esc(s.time)}${s.end ? "–" + esc(s.end) : ""}</span> ${ICON[s.kind] || ""} ${esc(s.title)}
-        ${s.detail ? `<div class="muted">${esc(s.detail)}</div>` : ""}
-        <div class="src">${s.kind === "activity" ? '<span class="tag ai">AI suggestion</span>' : ""}Source: ${esc(s.source)}</div></li>`).join("")}</ol>
+    <p class="muted">Drag ⠿ (or use ↑ ↓) to reorder activities${p.nights ? ", including between Day 1 and Day 2" : ""}; −/+ changes how long you stay. Times and the train home update as you go. <button class="ghost" id="resetTl" type="button" style="min-height:30px;padding:2px 10px">Reset</button></p>
+    <div id="fit"></div>
+    <ol class="timeline" id="tl"></ol>
     <h3>Check before you go</h3>
     <div class="links">
       ${pl.website ? `<a class="btn" href="${safeHref(pl.website)}" target="_blank" rel="noopener">Official website ↗</a>` : ""}
@@ -296,7 +307,109 @@ function openPlan(i) {
   $("detail").classList.remove("hidden");
   $("back").onclick = () => { $("detail").classList.add("hidden"); $("results").scrollIntoView({ behavior: "smooth" }); };
   $("detail").scrollIntoView({ behavior: "smooth" });
+  EDIT = { p, orig: p.timeline.filter((s) => s.kind === "activity").map((s, k) => ({ id: k, title: s.title, minutes: s.minutes, day: s.day || 1 })) };
+  EDIT.acts = EDIT.orig.map((a) => ({ ...a }));
+  $("resetTl").onclick = () => { EDIT.acts = EDIT.orig.map((a) => ({ ...a })); renderTimeline(); };
+  renderTimeline();
   drawMap(p, pl, x.name);
+}
+
+// ---- Editable timeline: activities can be reordered and resized; train times always come from the plan's timetable data.
+const hhmm = (m) => `${String(Math.floor(m / 60) % 24).padStart(2, "0")}:${String(((m % 60) + 60) % 60).padStart(2, "0")}`;
+
+function retime(p, acts) {
+  // Pure: rebuild the steps for this order and these durations, then pick the train home that still fits.
+  const first = p.timeline.findIndex((s) => s.kind === "activity" || s.kind === "stay");
+  const pre = p.timeline.slice(0, first), stay = p.timeline.find((s) => s.kind === "stay");
+  const source = pre.find((s) => s.kind === "train").source;
+  const steps = [...pre];
+  const add = (list, t, day) => { for (const a of list) { steps.push({ kind: "activity", day, act: a.id, minutes: a.minutes, title: a.title, time: hhmm(t), end: hhmm(t + a.minutes), source: "AI suggestion, check the official website" }); t += a.minutes; } return t; };
+  let t = add(acts.filter((a) => a.day === 1), p.at_place_min, 1);
+  const day1End = t;
+  if (stay) { steps.push({ ...stay, time: hhmm(Math.max(t, p.at_place_min)) }); t = add(acts.filter((a) => a.day === 2), p.day2_start_min, 2); }
+  const lastDay = p.nights ? 2 : 1, need = (j) => j.dep_min - p.access.minutes - p.buffer_min;
+  const second = p.last_two[0], last = p.last_two[p.last_two.length - 1];
+  let train = p.recommended_return, fit = "ok";
+  if (t > need(train)) {
+    if (t <= need(second)) { train = second; fit = "later"; }
+    else if (p.last_two.length > 1 && t <= need(last)) { train = last; fit = "last"; }
+    else { train = second; fit = "miss"; }
+  }
+  steps.push({ kind: p.access.mode, day: lastDay, time: hhmm(need(train)), end: hhmm(train.dep_min - p.buffer_min), title: `Head back to ${p.station.name} station`, detail: `${p.buffer_min} min spare at the station`, source: "Estimate from map distance" });
+  for (const l of train.legs) steps.push({ kind: "train", day: lastDay, time: l.dep, end: l.arr, title: `Train ${l.train} · ${l.from} → ${l.to}`, detail: `${l.line} line toward ${l.headsign}`, source });
+  return { steps, fit, end: t, day1End, train };
+}
+
+function fitMessage(p, r) {
+  const day1 = p.nights && r.day1End > p.day1_end_min ? `<div>⚠ Day 1 now runs until ${hhmm(r.day1End)}; check that your place to stay allows a late check-in.</div>` : "";
+  const msg = {
+    ok: `✓ Fits. Head back at ${hhmm(r.train.dep_min - p.access.minutes - p.buffer_min)} for the ${esc(r.train.dep)} train.`,
+    later: `⚠ This runs past the suggested ${esc(p.recommended_return.dep)} train. You can still take the ${esc(r.train.dep)} (second-to-last) if you leave by ${esc(p.latest_leave)}.`,
+    last: `⚠ Only the last train (${esc(r.train.dep)}) still works, so there is no backup. Shorten or move something.`,
+    miss: `✕ Too long: activities end at ${hhmm(r.end)}, after the last train you can catch. Shorten, remove time, or move something${p.nights ? " to Day 1" : ""}.`,
+  }[r.fit];
+  return `<div class="fit ${r.fit}">${msg}${day1}</div>`;
+}
+
+function renderTimeline() {
+  const p = EDIT.p, r = retime(p, EDIT.acts);
+  const seq = seqOf(), pos = (id) => seq.indexOf(id);
+  $("fit").innerHTML = fitMessage(p, r);
+  $("tl").innerHTML = r.steps.map((s, k) => {
+    const head = p.nights && (k === 0 || r.steps[k - 1].day !== s.day) ? `<li class="dayhead">Day ${s.day} · ${esc(s.day === 1 ? LAST.date_label : p.return_label)}</li>` : "";
+    const body = `<span class="time">${esc(s.time)}${s.end ? "–" + esc(s.end) : ""}</span> ${ICON[s.kind] || ""} ${esc(s.title)}
+        ${s.detail ? `<div class="muted">${esc(s.detail)}</div>` : ""}
+        <div class="src">${s.kind === "activity" ? '<span class="tag ai">AI suggestion</span>' : ""}Source: ${esc(s.source)}</div>`;
+    if (s.kind !== "activity") return `${head}<li class="${s.kind}"${s.kind === "stay" ? " data-stay=\"1\"" : ""}>${body}</li>`;
+    const i = pos(s.act);
+    return `${head}<li class="activity" data-act="${s.act}"><span class="handle" aria-hidden="true" title="Drag to reorder">⠿</span><div class="grow">${body}
+        <div class="actbtns">
+          <button type="button" data-do="up" ${i === 0 ? "disabled" : ""} aria-label="Move earlier">↑</button>
+          <button type="button" data-do="down" ${i === seq.length - 1 ? "disabled" : ""} aria-label="Move later">↓</button>
+          <button type="button" data-do="less" ${s.minutes <= 15 ? "disabled" : ""} aria-label="15 minutes shorter">−15m</button>
+          <button type="button" data-do="more" ${s.minutes >= 300 ? "disabled" : ""} aria-label="15 minutes longer">+15m</button>
+        </div></div></li>`;
+  }).join("");
+  $("tl").querySelectorAll("li[data-act] button").forEach((b) => b.onclick = () => {
+    const id = +b.closest("li").dataset.act, a = EDIT.acts.find((x) => x.id === id), sq = seqOf(), i = sq.indexOf(id);
+    if (b.dataset.do === "less") a.minutes = Math.max(15, a.minutes - 15);
+    else if (b.dataset.do === "more") a.minutes = Math.min(300, a.minutes + 15);
+    else { const j = b.dataset.do === "up" ? i - 1 : i + 1; [sq[i], sq[j]] = [sq[j], sq[i]]; return applySeq(sq); }
+    renderTimeline();
+  });
+  $("tl").querySelectorAll(".handle").forEach(bindDrag);
+}
+
+// The order as a list of activity ids, with "STAY" between Day 1 and Day 2 on overnight trips.
+function seqOf() {
+  const d1 = EDIT.acts.filter((a) => a.day === 1).map((a) => a.id), d2 = EDIT.acts.filter((a) => a.day === 2).map((a) => a.id);
+  return EDIT.p.nights ? [...d1, "STAY", ...d2] : d1;
+}
+
+function applySeq(seq) {
+  const byId = Object.fromEntries(EDIT.acts.map((a) => [a.id, a]));
+  let day = 1; const acts = [];
+  for (const it of seq) { if (it === "STAY") { day = 2; continue; } acts.push({ ...byId[it], day: EDIT.p.nights ? day : 1 }); }
+  EDIT.acts = acts; renderTimeline();
+}
+
+function bindDrag(h) {
+  // Pointer events work for mouse, touch and pen (HTML5 drag-and-drop does not work on phones).
+  h.addEventListener("pointerdown", (e) => {
+    const ol = $("tl"), li = h.closest("li");
+    e.preventDefault(); h.setPointerCapture(e.pointerId); li.classList.add("dragging");
+    const move = (ev) => {
+      const items = [...ol.querySelectorAll("li[data-act], li[data-stay]")].filter((n) => n !== li);
+      if (!items.length) return;
+      const before = items.find((n) => { const b = n.getBoundingClientRect(); return ev.clientY < b.top + b.height / 2; });
+      if (before) ol.insertBefore(li, before); else items[items.length - 1].after(li);
+    };
+    const up = () => {
+      h.removeEventListener("pointermove", move); h.removeEventListener("pointerup", up); h.removeEventListener("pointercancel", up);
+      applySeq([...ol.querySelectorAll("li[data-act], li[data-stay]")].map((n) => n.dataset.stay ? "STAY" : +n.dataset.act));
+    };
+    h.addEventListener("pointermove", move); h.addEventListener("pointerup", up); h.addEventListener("pointercancel", up);
+  });
 }
 
 function drawMap(p, pl, name) {
