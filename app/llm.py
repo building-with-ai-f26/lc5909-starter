@@ -8,9 +8,12 @@ transit.py works out every train, and anything the model wrote is labeled
 Needs OPENROUTER_API_KEY in .env (see .env.example).
 """
 
+import copy
+import hashlib
 import json
 import os
 import re
+import threading
 import urllib.error
 import urllib.request
 from datetime import date, timedelta
@@ -20,6 +23,7 @@ API_URL = "https://openrouter.ai/api/v1/chat/completions"
 DEFAULT_MODEL = "anthropic/claude-haiku-5.5"
 TIME_RE = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
 MAX_CANDIDATES = 8
+MAX_AVOID = 50
 
 
 class LLMError(Exception):
@@ -55,7 +59,9 @@ def build_prompt(today):
         '  "date": trip date as YYYY-MM-DD, or null if not stated ("this Wednesday" = the next Wednesday on or after today)\n'
         '  "earliest_departure": earliest time they can leave, 24h HH:MM, or null\n'
         '  "theme": the wish in 2-5 English words, e.g. "Farm animals"\n'
-        '  "follow_up": at most 2 short questions, ONLY if something essential is truly ambiguous; usually []\n'
+        '  "follow_up": at most 2 items, ONLY if something essential is truly ambiguous, else []. Each is '
+        '{"question": short question, "options": 2-3 short answers the user can tap (1-4 words each, e.g. '
+        '["Snowy landscape", "Lakeside view"])}\n'
         f'  "candidates": {MAX_CANDIDATES} places, best match first. Each:\n'
         '     "name": official name\n'
         '     "wikipedia_title": exact English Wikipedia article title if one exists, else null\n'
@@ -89,11 +95,11 @@ def build_prompt(today):
 
 
 def retry_message(text, avoid):
-    """The user's text plus what already failed, for the one fallback call."""
-    failed = "\n".join(f"- {a['name']}: {a['reason']}" for a in avoid[:MAX_CANDIDATES * 2])
-    return (f"{text}\n\n[Planner note, not from the user] These places were already checked and cannot be used:\n"
+    """The user's text plus places not to suggest again (already shown, or failed the checks)."""
+    failed = "\n".join(f"- {a['name']}: {a['reason']}" for a in avoid[:MAX_AVOID])
+    return (f"{text}\n\n[Planner note, not from the user] Do not suggest these places again:\n"
             f"{failed}\nSuggest {MAX_CANDIDATES} DIFFERENT real places that match the same wish and are close to "
-            "a Metro-North or LIRR station, near enough to NYC for a day trip. Keep the same date.")
+            "a Metro-North or LIRR station. Keep the same date and trip length.")
 
 
 def call_openrouter(text, today, timeout=40):
@@ -180,9 +186,17 @@ def normalize_search(raw, today):
     n = data.get("nights_asked")
     if out["nights"] and isinstance(n, int) and not isinstance(n, bool) and n > 1:
         out["notes"].append(f"TrailTrain plans up to one night for now, so this is a 2-day trip with 1 night, not {n} nights.")
-    fu = data.get("follow_up")
-    if isinstance(fu, list):
-        out["follow_up"] = [q for q in (_text(x, 120) for x in fu) if q][:2]
+    for f in data.get("follow_up") or [] if isinstance(data.get("follow_up"), list) else []:
+        if isinstance(f, str):  # older shape: just the question
+            f = {"question": f}
+        q = _text(f.get("question"), 120) if isinstance(f, dict) else None
+        if not q:
+            continue
+        opts = f.get("options") if isinstance(f.get("options"), list) else []
+        opts = list(dict.fromkeys(o for o in (_text(x, 40) for x in opts) if o))[:3]
+        out["follow_up"].append({"question": q, "options": opts})
+        if len(out["follow_up"]) >= 2:
+            break
 
     seen = set()
     for c in data.get("candidates") or []:
@@ -239,7 +253,32 @@ def to_24h(value):
     return f"{h:02d}:{mins:02d}"
 
 
+# Same words on the same day -> the same AI ideas. Even at temperature 0 the model (and the provider
+# OpenRouter routes to) is not fully deterministic, so without this the same search gave different places.
+# In memory only, wiped on restart; keyed by a hash, so the typed text itself is not kept.
+CACHE_MAX = 200
+_cache = {}  # key -> normalized reply; dicts keep insertion order, so the first key is the oldest
+_cache_lock = threading.Lock()
+
+
+def cache_key(text, today, avoid=None):
+    words = " ".join(str(text).lower().split())
+    names = sorted({" ".join(a["name"].lower().split()) for a in avoid or []})
+    return hashlib.sha256(json.dumps([words, today.isoformat(), names]).encode()).hexdigest()
+
+
 def suggest_places(text, today=None, avoid=None):
-    """avoid: [{"name", "reason"}] from a first try that found nothing; asks for different places."""
+    """avoid: [{"name", "reason"}] places the AI must not suggest again (failed checks, or already shown)."""
     today = today or date.today()
-    return normalize_search(call_openrouter(retry_message(text, avoid) if avoid else text, today), today)
+    key = cache_key(text, today, avoid)
+    with _cache_lock:
+        hit = _cache.pop(key, None)
+        if hit is not None:
+            _cache[key] = hit  # move to the end: recently used
+            return copy.deepcopy(hit)
+    out = normalize_search(call_openrouter(retry_message(text, avoid) if avoid else text, today), today)
+    with _cache_lock:
+        _cache[key] = out
+        while len(_cache) > CACHE_MAX:
+            del _cache[next(iter(_cache))]
+    return copy.deepcopy(out)

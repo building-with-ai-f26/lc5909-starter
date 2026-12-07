@@ -64,7 +64,17 @@ class NormalizeSearchTest(unittest.TestCase):
         raw = json.dumps({"follow_up": ["a?", "b?", "c?"], "candidates": [cand(name=f"P{i}") for i in range(20)]})
         out = llm.normalize_search(raw, TODAY)
         self.assertEqual(len(out["candidates"]), llm.MAX_CANDIDATES)
-        self.assertEqual(out["follow_up"], ["a?", "b?"])
+        self.assertEqual(out["follow_up"], [{"question": "a?", "options": []}, {"question": "b?", "options": []}])
+
+    def test_follow_up_options_are_cleaned(self):
+        raw = json.dumps({"follow_up": [
+            {"question": "Snow or lake?", "options": ["Snowy landscape", "Lakeside view", "Lakeside view", "", 7, "x" * 99, "Both"]},
+            {"options": ["no question"]}, 42]})
+        out = llm.normalize_search(raw, TODAY)
+        self.assertEqual(len(out["follow_up"]), 1)
+        f = out["follow_up"][0]
+        self.assertEqual(f["question"], "Snow or lake?")
+        self.assertEqual(f["options"], ["Snowy landscape", "Lakeside view", "x" * 40])  # deduped, max 3, max 40 chars
 
     def test_off_topic_suggests_nothing(self):
         out = llm.normalize_search(json.dumps({"off_topic": True, "candidates": [cand()]}), TODAY)
@@ -99,6 +109,56 @@ class NormalizeSearchTest(unittest.TestCase):
     def test_am_pm_times(self):
         self.assertEqual(llm.to_24h("7:30 PM"), "19:30")
         self.assertEqual(llm.to_24h("12am"), "00:00")
+
+
+
+class CacheTest(unittest.TestCase):
+    """Same words on the same day give the same AI ideas, without a second paid call."""
+
+    def setUp(self):
+        self.calls = []
+        self._saved = llm.call_openrouter
+        llm._cache.clear()
+
+        def fake(text, today, timeout=40):
+            self.calls.append(text)
+            return json.dumps({"candidates": [cand(name=f"Place {len(self.calls)}")]})
+        llm.call_openrouter = fake
+
+    def tearDown(self):
+        llm.call_openrouter = self._saved
+        llm._cache.clear()
+
+    def names(self, *a, **kw):
+        return [c["name"] for c in llm.suggest_places(*a, **kw)["candidates"]]
+
+    def test_same_words_same_day_are_cached(self):
+        first = self.names("Farm  with ANIMALS", TODAY)
+        self.assertEqual(self.names("farm with animals", TODAY), first)  # case and spaces ignored
+        self.assertEqual(len(self.calls), 1)
+
+    def test_new_day_or_avoid_list_asks_again(self):
+        self.names("farm", TODAY)
+        self.names("farm", date(2026, 12, 7))
+        self.names("farm", TODAY, avoid=[{"name": "Place 1", "reason": "shown"}])
+        self.assertEqual(len(self.calls), 3)
+
+    def test_callers_cannot_change_the_cached_copy(self):
+        llm.suggest_places("farm", TODAY)["candidates"].clear()
+        self.assertEqual(len(llm.suggest_places("farm", TODAY)["candidates"]), 1)
+
+    def test_errors_are_not_cached_and_size_is_capped(self):
+        llm.call_openrouter = lambda text, today, timeout=40: "not json"
+        with self.assertRaises(llm.LLMError):
+            llm.suggest_places("x", TODAY)
+        self.assertEqual(len(llm._cache), 0)
+        llm.call_openrouter = lambda text, today, timeout=40: json.dumps({"candidates": []})
+        for i in range(llm.CACHE_MAX + 5):
+            llm.suggest_places(f"trip {i}", TODAY)
+        self.assertEqual(len(llm._cache), llm.CACHE_MAX)
+
+    def test_key_does_not_contain_the_text(self):
+        self.assertNotIn("farm", llm.cache_key("farm animals", TODAY))
 
 
 if __name__ == "__main__":

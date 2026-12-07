@@ -6,7 +6,7 @@ const html = fs.readFileSync(path.join(__dirname, "..", "app", "static", "index.
 const js = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].pop()[1];
 const grab = (re) => { const m = js.match(re); if (!m) throw new Error("not found: " + re); return m[0]; };
 const fn = (name) => grab(new RegExp("\\nfunction " + name + "\\([\\s\\S]*?\\n}\\n"));
-eval(grab(/const esc = .*;\n/) + grab(/const hhmm = .*;\n/) + fn("retime") + fn("fitMessage")
+eval(grab(/const esc = .*;\n/) + grab(/const hhmm = .*;\n/) + fn("retime") + fn("fitMessage") + fn("sunsetOn")
   + "globalThis.retime = retime; globalThis.fitMessage = fitMessage; globalThis.hhmm = hhmm;");
 const assert = require("assert");
 const P = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
@@ -42,4 +42,9 @@ assert.equal(r.train.dep, "17:30"); assert.ok(["last", "later"].includes(r.fit))
 // Day 1 running late gives a check-in warning
 r = retime(n, [A(0, 500), A(1, 60, 2)]);
 assert.ok(fitMessage(n, r).includes("late check-in"));
+// Sunset: the day trip's forecast says dark at 16:30
+r = retime(d, [A(0, 120), A(1, 60)]);
+assert.ok(!fitMessage(d, r).includes("Sunset"));            // ends before dark
+r = retime(d, [A(0, 300), A(1, 180)]);
+assert.ok(fitMessage(d, r).includes("Sunset is at 16:30"));  // ends after dark (~17:30)
 console.log("retime: all checks pass");

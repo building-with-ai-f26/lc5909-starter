@@ -82,7 +82,7 @@ class StubbedWeb(unittest.TestCase):
     def setUp(self):
         self.t = make_transit()
         self._saved = {k: getattr(agent.places, k) for k in
-                       ("wikipedia", "wikidata_websites", "nominatim", "commons_photos", "website_loads")}
+                       ("wikipedia", "wikidata_websites", "nominatim", "commons_photos", "website_loads", "weather")}
         agent.places.wikipedia = lambda titles: {
             "Washburn Trail": dict(COLD_SPRING_TRAIL, title="Washburn Trail", summary="A trail.", wiki_url="https://en.wikipedia.org/wiki/x",
                                    wikidata="Q1", lead_file=None, infobox_website=None),
@@ -93,6 +93,9 @@ class StubbedWeb(unittest.TestCase):
         agent.places.nominatim = lambda name, town: None  # the made-up farm is not on the map
         agent.places.commons_photos = lambda lat, lon, lead=None: [{"url": "https://upload.wikimedia.org/a.jpg"}]
         agent.places.website_loads = lambda url: True
+        agent.places.weather = lambda lat, lon, first, last: [
+            dict(agent.places.describe_weather(71, -2, -8, 80), date=first.isoformat(), code=71, tmax_c=-2, tmin_c=-8,
+                 rain_pct=80, sunrise="07:10", sunset="16:30")]
 
     def tearDown(self):
         for k, v in self._saved.items():
@@ -247,6 +250,68 @@ class StayTest(StubbedWeb):
         out = agent.find_stay(self.cand(None))
         self.assertFalse(out["verified"])
         self.assertTrue(out["search_url"])
+
+
+class MorePlacesTest(StubbedWeb):
+    """'Show different places': names already shown go to the AI as places to avoid, and never come back."""
+
+    def test_shown_places_are_avoided_and_filtered(self):
+        asked = []
+
+        def suggest(text, today, avoid=None):
+            asked.append(avoid)
+            return llm.normalize_search(AI_REPLY, today)  # a stubborn AI that repeats itself
+        r = agent.search("hike", "MNR:1", self.t, now=datetime(2026, 12, 6, 10, 0), suggest=suggest, length="day",
+                         exclude=["Washburn Trail"], may_retry=lambda: False)
+        self.assertEqual([a["name"] for a in asked[0]], ["Washburn Trail"])
+        self.assertIn("different places", asked[0][0]["reason"])
+        self.assertNotIn("Washburn Trail", [x["name"] for x in r["results"] + r["rejected"]])
+        self.assertTrue(r["more"])
+
+    def test_no_new_ideas_says_so(self):
+        suggest = lambda text, today, avoid=None: llm.normalize_search(AI_REPLY, today)
+        r = agent.search("hike", "MNR:1", self.t, now=datetime(2026, 12, 6, 10, 0), suggest=suggest, length="day",
+                         exclude=["Washburn Trail", "Made Up Goat Farm", "Beacon Riverfront"])
+        self.assertEqual(r["results"], [])
+        self.assertTrue(any("no new ideas" in n for n in r["notes"]))
+
+    def test_fallback_also_avoids_shown_places(self):
+        asked = []
+        replies = [FAILING_REPLY, AI_REPLY]
+
+        def suggest(text, today, avoid=None):
+            asked.append([a["name"] for a in avoid or []])
+            return llm.normalize_search(replies[len(asked) - 1], today)
+        agent.search("hike", "MNR:1", self.t, now=datetime(2026, 12, 6, 10, 0), suggest=suggest, length="day",
+                     exclude=["Old Favorite"])
+        self.assertIn("Old Favorite", asked[1])
+        self.assertIn("Beacon Riverfront", asked[1])
+
+
+class WeatherTest(StubbedWeb):
+    def test_each_result_gets_the_forecast_with_its_source(self):
+        x = self.run_search()["results"][0]
+        w = x["plan"]["weather"]
+        self.assertEqual(w["days"][0]["date"], "2026-12-09")
+        self.assertEqual((w["days"][0]["mood"], w["days"][0]["sunset"]), ("snow", "16:30"))
+        self.assertIn("Open-Meteo", w["source"])
+
+    def test_weather_failure_never_breaks_a_search(self):
+        def boom(*a):
+            raise OSError("down")
+        agent.places.weather = boom
+        x = self.run_search()["results"][0]
+        self.assertEqual(x["plan"]["weather"]["days"], [])
+
+    def test_describe_weather_rules(self):
+        d = agent.places.describe_weather
+        self.assertEqual(d(0, 20, 10, 0)["mood"], "sunny")
+        self.assertIn("Good weather", d(0, 20, 10, 0)["tips"][0])
+        snow = d(73, -1, -6, 60)["tips"]
+        self.assertTrue(any("Snow" in t for t in snow) and any("rain jacket" in t for t in snow) and any("Freezing" in t for t in snow))
+        self.assertIn("Hot", d(1, 31, 22, 0)["tips"][0])
+        self.assertIn("Chilly", d(1, 7, 1, 2)["tips"][0])  # a December day near the city
+        self.assertEqual(d(999, 10, 5, 0)["label"], "Unknown")
 
 
 class ResolveTest(StubbedWeb):

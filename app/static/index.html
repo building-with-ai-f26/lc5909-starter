@@ -93,6 +93,33 @@
     .fit.ok { background:var(--accent-soft); color:var(--accent); }
     .fit.later, .fit.last { background:var(--warn-soft); color:var(--warn); }
     .fit.miss { background:#fde2e1; color:#a32020; }
+    .fit .sun { margin-top:4px; color:#8a4b00; }
+    .wait { border:1px solid var(--border); border-radius:14px; padding:12px 14px; margin:12px 0; background:#fff; }
+    .wait .count { font-size:28px; font-weight:800; font-variant-numeric:tabular-nums; color:var(--accent); }
+    .wait .tabs { display:flex; gap:6px; flex-wrap:wrap; margin:6px 0; }
+    .wait .tabs button { background:#fff; border:1px solid var(--border); border-radius:999px; padding:4px 12px; min-height:32px; cursor:pointer; color:var(--text); font-size:13px; }
+    .wait .tabs button.on { background:var(--accent); border-color:var(--accent); color:#fff; }
+    .demo { display:inline-block; background:#eee; color:#555; border-radius:6px; padding:1px 6px; font-size:11px; font-weight:700; letter-spacing:.02em; }
+    /* Weather mood: colors (and a gentle animation for rain and snow) follow the forecast */
+    .mood { position:relative; overflow:hidden; border-radius:14px; padding:14px 16px; margin:12px 0; border:1px solid var(--border); cursor:pointer; }
+    .mood > * { position:relative; z-index:1; }
+    .mood .big { font-size:40px; line-height:1; }
+    .mood .temp { font-size:26px; font-weight:800; }
+    .mood .row { display:flex; gap:14px; align-items:center; flex-wrap:wrap; }
+    .mood .tabs { display:flex; gap:6px; margin-top:10px; flex-wrap:wrap; }
+    .mood .tabs button { background:rgba(255,255,255,.7); border:1px solid var(--border); border-radius:999px; padding:4px 12px; min-height:32px; cursor:pointer; color:var(--text); font-size:13px; }
+    .mood .tabs button.on { background:var(--text); color:#fff; }
+    .mood-sunny { background:linear-gradient(135deg,#ffe7a3,#fff7e0); }
+    .mood-cloudy { background:linear-gradient(135deg,#dde3ea,#f4f6f9); }
+    .mood-fog { background:linear-gradient(135deg,#e3e3e3,#f6f6f6); }
+    .mood-rain { background:linear-gradient(135deg,#c9d8ea,#eaf0f7); }
+    .mood-snow { background:linear-gradient(135deg,#e6eef9,#ffffff); }
+    .mood-storm { background:linear-gradient(135deg,#b9bfcc,#e3e6ec); }
+    .mood-rain::after, .mood-snow::after { content:""; position:absolute; inset:-40px 0 0 0; pointer-events:none; opacity:.5; }
+    .mood-rain::after { background:repeating-linear-gradient(105deg, transparent 0 14px, rgba(60,100,160,.35) 14px 15px); animation:fall 1.1s linear infinite; }
+    .mood-snow::after { background-image:radial-gradient(#9fb4d6 1.5px, transparent 2px), radial-gradient(#9fb4d6 1px, transparent 1.5px); background-size:28px 28px, 17px 17px; animation:fall 6s linear infinite; }
+    @keyframes fall { to { transform:translateY(40px); } }
+    @media (prefers-reduced-motion: reduce) { .mood-rain::after, .mood-snow::after { animation:none; } }
     .staybox { border:1px solid var(--border); border-radius:12px; padding:10px 14px; margin:10px 0; background:#fff; }
     .search .bar select#length { flex:0 1 150px; }
     .links { display:flex; flex-wrap:wrap; gap:8px; margin-top:8px; }
@@ -125,6 +152,11 @@
       <button class="chip" type="button">A cozy inn in the Hudson Valley for one night this weekend</button>
     </div>
     <p class="muted" id="loc-msg" style="margin:8px 0 0"></p>
+    <div id="memory" class="hidden" style="margin-top:10px">
+      <div class="muted" style="font-size:13px">Your recent searches</div>
+      <div class="examples" id="recent"></div>
+      <p class="muted" style="font-size:12px;margin:6px 0 0">TrailTrain remembers your station, trip length, °F/°C and last 10 searches under an anonymous ID (no name, no email). <button class="ghost" id="forget" type="button" style="min-height:28px;padding:2px 10px;font-size:12px">Forget me</button></p>
+    </div>
   </div>
 
   <div id="status" class="status"></div>
@@ -137,10 +169,10 @@ const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const safeHref = (u) => (/^https?:\/\//i.test(u || "") ? esc(u) : "#");
 const track = (event, props) => { try { window.posthog && posthog.capture(event, props); } catch (e) {} };
-let STATIONS = [], LAST = null, map = null, EDIT = null;
+let STATIONS = [], LAST = null, map = null, EDIT = null, UNIT = "F", WXDAY = 0;
 
-async function api(path, body) {
-  const res = await fetch(path, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {});
+async function api(path, body, signal) {
+  const res = await fetch(path, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal } : {});
   let data = {};
   try { data = await res.json(); } catch (e) {}
   if (!res.ok) { const err = new Error(data.error || "Request failed"); err.status = res.status; throw err; }
@@ -157,6 +189,7 @@ async function loadStations(tries = 0) {
         .map((s) => `<option value="${esc(s.id)}">${esc(s.name)}</option>`).join("") + "</optgroup>").join("");
     const gc = STATIONS.find((s) => s.agency === "MNR" && s.name === "Grand Central");
     $("origin").value = gc ? gc.id : STATIONS[0].id;
+    applyPrefs();
   } catch (e) {
     if (tries < 20) setTimeout(() => loadStations(tries + 1), 3000);
     $("origin").innerHTML = "<option>Loading MTA timetable…</option>";
@@ -178,29 +211,56 @@ $("locate").onclick = () => {
     $("origin").value = best.s.id;
     $("loc-msg").textContent = `Starting from ${best.s.name} (${best.d.toFixed(1)} km from you).` + (best.d > 15 ? " You seem to be outside NYC, so this is the closest NYC station." : "");
     track("used_location", { km: Math.round(best.d) });
+    savePrefs();
   }, () => { $("loc-msg").textContent = "Location not available. Pick your station from the list."; }, { timeout: 8000 });
 };
 document.querySelectorAll(".chip").forEach((c) => c.onclick = () => { $("q").value = c.textContent; $("q").focus(); });
-$("q").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); $("go").click(); } });
+$("q").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); if (!SEARCH) $("go").click(); } });
 
 const STEPS = ["Reading what you want…", "Finding real places that match…", "Checking each place on Wikipedia and OpenStreetMap…", "Checking trains there and back on the MTA timetable…", "Collecting photos and official websites…"];
 
-$("go").onclick = async () => {
+let SEARCH = null;  // the running search's AbortController: pressing the button again while it runs stops it
+let SHOWN = [], BATCH = 0, FROM_FU = false;  // FROM_FU: this search came from tapping an answer to the AI's question  // places already shown for these words, so "Show different places" can ask for others
+
+$("go").onclick = () => SEARCH ? SEARCH.abort() : runSearch(false);  // second press = stop
+
+async function runSearch(more) {
   const text = $("q").value.trim();
   if (!text) { $("q").focus(); return; }
-  const btn = $("go"); btn.disabled = true; btn.innerHTML = '<span class="spinner"></span> Planning…';
+  const btn = $("go"); btn.innerHTML = '<span class="spinner"></span> Planning… tap to stop';
+  btn.title = "Stop this search and start over";
+  const ctrl = SEARCH = new AbortController(), started = Date.now();
+  if (!more) { SHOWN = []; BATCH = 0; }
+  BATCH += 1;
+  const exclude = more ? SHOWN.slice(-50) : [], fromFollowUp = FROM_FU;
+  FROM_FU = false;
   $("detail").classList.add("hidden"); $("results").innerHTML = "";
   let i = 0; $("status").innerHTML = `<p class="muted">${STEPS[0]}</p>`;
   const tick = setInterval(() => { i = Math.min(i + 1, STEPS.length - 1); $("status").innerHTML = `<p class="muted">${STEPS[i]}</p>`; }, 2500);
   try {
-    const r = await api("/api/search", { text, origin: $("origin").value, date: $("date").value || null, length: $("length").value });
+    const r = await api("/api/search", { text, origin: $("origin").value, date: $("date").value || null, length: $("length").value, exclude }, ctrl.signal);
+    for (const x of [...r.results, ...r.rejected]) if (!SHOWN.includes(x.name)) SHOWN.push(x.name);
     LAST = r; renderResults(r);
-    track("searched_trip", { ok: true, results: r.results.length, rejected: r.rejected.length, retried: r.retried, has_date: !!$("date").value });
+    if (MEM.on && !more) {  // the server saves it too; show it now without another request
+      MEM.recent = [{ text, origin: $("origin").value, length: $("length").value, trip_date: r.date },
+        ...MEM.recent.filter((x) => x.text !== text)].slice(0, 10);
+      renderRecent(MEM.recent);
+    }
+    track("searched_trip", { ok: true, results: r.results.length, rejected: r.rejected.length, retried: r.retried, has_date: !!$("date").value, more, batch: BATCH, from_follow_up: fromFollowUp });
   } catch (e) {
-    $("status").innerHTML = `<p class="note warn">${esc(e.message)}</p>`;
-    track("searched_trip", { ok: false, status: e.status || 0 });
-  } finally { clearInterval(tick); btn.disabled = false; btn.textContent = "Plan my trip"; }
-};
+    if (e.name === "AbortError") {
+      $("status").innerHTML = `<p class="note">Stopped. Change your words, station, date or trip length, then press <b>Plan my trip</b> again.</p>`;
+      track("searched_trip", { ok: false, stopped: true, after_s: Math.round((Date.now() - started) / 1000) });
+      $("q").focus();
+    } else {
+      $("status").innerHTML = `<p class="note warn">${esc(e.message)}</p>`;
+      track("searched_trip", { ok: false, status: e.status || 0 });
+    }
+  } finally {
+    clearInterval(tick); btn.textContent = "Plan my trip"; btn.title = "";
+    if (SEARCH === ctrl) SEARCH = null;
+  }
+}
 
 const ICON = { walk: "🚶", taxi: "🚕", train: "🚆", activity: "✨", stay: "🛏" };
 
@@ -228,9 +288,21 @@ function renderResults(r) {
          ${r.length !== "overnight" ? `<button class="chip" type="button" id="fixNight">Try 1 night</button>` : ""}
        </div>`;
   $("status").innerHTML = head + r.notes.map((n) => `<p class="note">${esc(n)}</p>`).join("") +
-    r.follow_up.map((q) => `<p class="note">❓ ${esc(q)} <span class="muted">Add it to your request and search again.</span></p>`).join("");
+    r.follow_up.map((f, k) => `<div class="note">❓ ${esc(f.question)}
+      <div class="fixes">${f.options.map((o, j) => `<button class="chip" type="button" data-fu="${k}" data-opt="${j}">${esc(o)}</button>`).join("")}
+        <button class="chip" type="button" data-fu="${k}" data-own="1">Answer in my own words</button></div></div>`).join("");
+  $("status").querySelectorAll("[data-fu]").forEach((b) => b.onclick = () => {
+    if (SEARCH) return;
+    const f = r.follow_up[+b.dataset.fu];
+    if (b.dataset.own) { $("q").value = $("q").value.trim() + ". "; $("q").focus(); return; }
+    const words = $("q").value.trim().replace(/[.!?。]*$/, "");
+    $("q").value = `${words}. ${f.options[+b.dataset.opt]}`;
+    FROM_FU = true; runSearch(false);
+  });
   $("results").innerHTML = `<div class="cards">${r.results.map((x, i) => card(x, i)).join("")}</div>` +
-    (r.rejected.length ? `<details class="rej"${r.results.length ? "" : " open"}><summary>Also checked, not recommended (${r.rejected.length})</summary><ul>${r.rejected.map((x) => `<li><b>${esc(x.name)}</b>: ${esc(x.reason)}</li>`).join("")}</ul></details>` : "");
+    (r.rejected.length ? `<details class="rej"${r.results.length ? "" : " open"}><summary>Also checked, not recommended (${r.rejected.length})</summary><ul>${r.rejected.map((x) => `<li><b>${esc(x.name)}</b>: ${esc(x.reason)}</li>`).join("")}</ul></details>` : "") +
+    (SHOWN.length ? `<div class="fixes"><button class="chip" type="button" id="more" title="Ask for places you haven't seen yet">🔄 Show different places</button></div>` : "");
+  if ($("more")) $("more").onclick = () => { if (!SEARCH) runSearch(true); };
   document.querySelectorAll(".card").forEach((el) => el.onclick = () => openPlan(+el.dataset.i));
   if (!r.results.length) {
     $("fixDay").onclick = () => {
@@ -254,6 +326,7 @@ function card(x, i) {
       <div>
         <span class="tag">${esc(p.railroad)} · ${esc(p.station.name)}</span>
         <span class="tag">${ICON[p.access.mode]} ${p.access.minutes} min from station</span>
+        ${wxTag(p)}
         ${p.nights ? `<span class="tag">🛏 1 night${p.auto_overnight ? " (too far for a day)" : ""}</span>` : ""}
         ${x.seasonal_note ? `<span class="tag warn">⚠ season</span>` : ""}
       </div>
@@ -281,8 +354,10 @@ function openPlan(i) {
           <div class="t">${esc(p.latest_leave)}</div>
           <div class="muted">${p.access.mode === "walk" ? "walk" : "taxi"} ${p.access.minutes} min + 15 min spare, to catch the ${esc(p.last_two[0].dep)} train${p.last_two.length > 1 ? " (the second-to-last; the last one is your backup)" : " (the only one left)"}</div>
         </div>
+        <div id="wx"></div>
         <h3>Trains home from ${esc(p.station.name)}${p.nights ? " on " + esc(p.return_label) : ""}</h3>
         <p>Suggested: <b>${esc(p.recommended_return.dep)}</b> → ${esc(p.start.name)} ${esc(p.recommended_return.arr)}<br><span class="muted">Last two of the day:</span><br>${last2}</p>
+        <div id="wait"></div>
         ${p.start_note ? `<p class="note">${esc(p.start_note)}</p>` : ""}
         ${p.access.mode === "taxi" ? `<p class="note">🚕 ${p.access.km} km from the station: book a local taxi for the way back in advance; there may be none waiting.</p>` : ""}
         ${x.seasonal_note ? `<p class="note">⚠ ${esc(x.seasonal_note)} <span class="tag ai">AI note</span></p>` : ""}
@@ -296,6 +371,12 @@ function openPlan(i) {
     <p class="muted">Drag ⠿ (or use ↑ ↓) to reorder activities${p.nights ? ", including between Day 1 and Day 2" : ""}; −/+ changes how long you stay. Times and the train home update as you go. <button class="ghost" id="resetTl" type="button" style="min-height:30px;padding:2px 10px">Reset</button></p>
     <div id="fit"></div>
     <ol class="timeline" id="tl"></ol>
+    <h3>Take it with you</h3>
+    <div class="links">
+      <button class="btn" id="dlIcs" type="button">📅 Add train alarms to my calendar</button>
+      <button class="btn ghost" id="dlHtml" type="button">💾 Save an offline copy</button>
+    </div>
+    <p class="muted">The calendar file has alarms before your train out, before you need to leave, and for the train home (with the last train as backup). It follows your edited plan. The offline copy opens without internet.</p>
     <h3>Check before you go</h3>
     <div class="links">
       ${pl.website ? `<a class="btn" href="${safeHref(pl.website)}" target="_blank" rel="noopener">Official website ↗</a>` : ""}
@@ -307,11 +388,183 @@ function openPlan(i) {
   $("detail").classList.remove("hidden");
   $("back").onclick = () => { $("detail").classList.add("hidden"); $("results").scrollIntoView({ behavior: "smooth" }); };
   $("detail").scrollIntoView({ behavior: "smooth" });
+  WXDAY = 0; renderWeather(p);
   EDIT = { p, orig: p.timeline.filter((s) => s.kind === "activity").map((s, k) => ({ id: k, title: s.title, minutes: s.minutes, day: s.day || 1 })) };
   EDIT.acts = EDIT.orig.map((a) => ({ ...a }));
   $("resetTl").onclick = () => { EDIT.acts = EDIT.orig.map((a) => ({ ...a })); renderTimeline(); edited("reset"); };
+  WAIT.pick = "plan"; WAIT.simStart = null; WAIT.x = x;
   renderTimeline();
+  $("dlIcs").onclick = () => {
+    const r = retime(p, EDIT.acts);
+    download(fileName(x, p, "ics"), buildIcs(x, p, r, new Date()), "text/calendar");
+    track("saved_offline", { kind: "calendar", nights: p.nights, fit: r.fit, edited: (EDIT.edits || 0) > 0 });
+  };
+  $("dlHtml").onclick = () => {
+    const r = retime(p, EDIT.acts);
+    download(fileName(x, p, "html"), buildOfflineHtml(x, p, r, new Date()), "text/html");
+    track("saved_offline", { kind: "offline_copy", nights: p.nights, fit: r.fit, edited: (EDIT.edits || 0) > 0 });
+  };
   drawMap(p, pl, x.name);
+}
+
+// ---- Waiting for the train: a real countdown to the train home, and a "share my ride home" message
+// for a friend. The platform status is DEMO data (no live MTA feed yet) and is labeled so on the page.
+const WAIT = { pick: "plan", simStart: null, x: null, timer: null };
+
+// Current wall-clock time in New York as {date: "YYYY-MM-DD", min: minutes after midnight}
+function nyNow(d) {
+  const parts = Object.fromEntries(new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" }).formatToParts(d).map((x) => [x.type, x.value]));
+  return { date: `${parts.year}-${parts.month}-${parts.day}`, min: +parts.hour * 60 + +parts.minute + +parts.second / 60 };
+}
+
+// Minutes from `now` ({date, min}) until a train at `depMin` on `day`; negative once it has left
+function minutesUntil(day, depMin, now) {
+  const days = Math.round((Date.parse(day + "T00:00:00Z") - Date.parse(now.date + "T00:00:00Z")) / 86400000);
+  return days * 1440 + depMin - now.min;
+}
+
+function countdownText(m) {
+  if (m < -1) return `Left ${Math.round(-m)} min ago`;
+  if (m < 0) return "Leaving now";
+  if (m >= 1440) return `In ${Math.floor(m / 1440)} day${m >= 2880 ? "s" : ""}`;
+  const h = Math.floor(m / 60), mm = Math.floor(m % 60), ss = Math.floor((m * 60) % 60);
+  return h ? `${h} h ${mm} min` : `${mm} min ${String(ss).padStart(2, "0")} s`;
+}
+
+// Demo platform status: the same made-up track for the same train every time
+function demoStatus(train) {
+  let h = 0; for (const c of String(train)) h = (h * 31 + c.charCodeAt(0)) % 997;
+  return { status: "On time", track: 1 + (h % 6) };
+}
+
+function shareText(x, p, j, backup) {
+  const first = j.legs[0], last = j.legs[j.legs.length - 1];
+  return `Heading home from ${x.name}: ${p.railroad || "the train"} at ${j.dep} from ${first.from}, arriving ${last.to} at ${j.arr}` +
+    (j.legs.length > 1 ? ` (change at ${j.legs.slice(1).map((l) => l.from).join(", ")})` : "") +
+    (backup && backup.dep_min !== j.dep_min ? `. Backup: the last train at ${backup.dep}.` : ".") +
+    " Scheduled time, not live. Sent from TrailTrain.";
+}
+
+function renderWait(r) {
+  const p = EDIT.p, x = WAIT.x, el = $("wait");
+  if (!el || !x) return;
+  const last = p.last_two[p.last_two.length - 1];
+  const options = [{ key: "plan", label: `Your train ${r.train.dep}`, j: r.train }];
+  if (last.dep_min !== r.train.dep_min) options.push({ key: "last", label: `Backup: last train ${last.dep}`, j: last });
+  const pick = options.find((o) => o.key === WAIT.pick) || options[0], j = pick.j, day = p.nights ? p.return_date : p.date;
+  const st = demoStatus(j.legs[0].train);
+  el.innerHTML = `<div class="wait"><b>🚉 Waiting for the train</b>
+    <div class="tabs">${options.map((o) => `<button type="button" data-pick="${o.key}" class="${o.key === pick.key ? "on" : ""}">${esc(o.label)}</button>`).join("")}</div>
+    <div class="muted">${esc(j.legs[0].from)} → ${esc(j.legs[j.legs.length - 1].to)} · leaves ${esc(j.dep)} · arrives ${esc(j.arr)}</div>
+    <div class="count" id="waitClock" aria-live="off"></div>
+    <div id="waitHint" class="muted"></div>
+    <div style="margin-top:6px">${esc(st.status)} · Track ${st.track} <span class="demo">DEMO DATA, NOT LIVE</span></div>
+    <div class="tabs" style="margin-top:10px">
+      <button type="button" id="shareRide">📤 Share my ride home</button>
+      <button type="button" id="simDay">${WAIT.simStart ? "Back to real time" : "▶ Simulate trip day"}</button>
+    </div><div id="shareMsg" class="muted"></div></div>`;
+  el.querySelectorAll("[data-pick]").forEach((b) => b.onclick = () => { WAIT.pick = b.dataset.pick; renderWait(r); });
+  $("simDay").onclick = () => { WAIT.simStart = WAIT.simStart ? null : { at: Date.now(), min: j.dep_min - 25 }; renderWait(r); };
+  $("shareRide").onclick = async () => {
+    const text = shareText(x, p, j, last);
+    try {
+      if (navigator.share) { await navigator.share({ title: "My ride home", text }); $("shareMsg").textContent = "Shared."; }
+      else { await navigator.clipboard.writeText(text); $("shareMsg").textContent = "Copied. Paste it into a message to a friend."; }
+      track("shared_ride", { method: navigator.share ? "share_sheet" : "copy", train: pick.key, simulated: !!WAIT.simStart });
+    } catch (e) { $("shareMsg").textContent = e.name === "AbortError" ? "" : text; }
+  };
+  const tick = () => {
+    if (!$("waitClock")) { clearInterval(WAIT.timer); return; }
+    const now = WAIT.simStart ? { date: day, min: WAIT.simStart.min + (Date.now() - WAIT.simStart.at) / 60000 } : nyNow(new Date());
+    const m = minutesUntil(day, j.dep_min, now);
+    $("waitClock").textContent = countdownText(m);
+    $("waitHint").textContent = WAIT.simStart ? "Simulated: 25 minutes before the train." :
+      m >= 1440 ? `On ${p.nights ? p.return_label : LAST.date_label}.` : "";
+    if (m >= 0 && m <= 10) $("waitHint").textContent = "Head to the platform now.";
+    else if (m < 0 && m > -60 && pick.key === "plan" && options.length > 1) $("waitHint").textContent = `Missed it? Your backup is the last train at ${last.dep}.`;
+  };
+  clearInterval(WAIT.timer); tick(); WAIT.timer = setInterval(tick, 1000);
+}
+
+// ---- Offline pack: a calendar file with alarms, and a single-file copy of the plan. Built in the browser.
+function download(name, text, type) {
+  const url = URL.createObjectURL(new Blob([text], { type: type + ";charset=utf-8" }));
+  const a = document.createElement("a"); a.href = url; a.download = name; document.body.appendChild(a); a.click();
+  setTimeout(() => { URL.revokeObjectURL(url); a.remove(); }, 1000);
+}
+
+function fileName(x, p, ext) {
+  return `trailtrain-${x.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40)}-${p.date}.${ext}`;
+}
+
+const NY_TZ = ["BEGIN:VTIMEZONE", "TZID:America/New_York",
+  "BEGIN:DAYLIGHT", "TZOFFSETFROM:-0500", "TZOFFSETTO:-0400", "TZNAME:EDT", "DTSTART:19700308T020000", "RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=2SU", "END:DAYLIGHT",
+  "BEGIN:STANDARD", "TZOFFSETFROM:-0400", "TZOFFSETTO:-0500", "TZNAME:EST", "DTSTART:19701101T020000", "RRULE:FREQ=YEARLY;BYMONTH=11;BYDAY=1SU", "END:STANDARD",
+  "END:VTIMEZONE"];
+
+function icsText(s) { return String(s).replace(/\\/g, "\\\\").replace(/;/g, "\\;").replace(/,/g, "\\,").replace(/\r?\n/g, "\\n"); }
+
+function icsFold(line) {  // lines over 75 octets continue on the next line after a space (RFC 5545)
+  const out = []; let cur = "", n = 0;
+  for (const ch of line) {
+    const b = new TextEncoder().encode(ch).length;
+    if (n + b > 73) { out.push(cur); cur = " "; n = 1; }
+    cur += ch; n += b;
+  }
+  return [...out, cur].join("\r\n");
+}
+
+// "YYYY-MM-DD" + minutes after midnight (may be >= 24h for trains after midnight) -> local "YYYYMMDDTHHMM00"
+function icsTime(day, min) {
+  const d = new Date(day + "T00:00:00Z"); d.setUTCMinutes(min);
+  return d.toISOString().slice(0, 16).replace(/[-:]/g, "") + "00";
+}
+
+function buildIcs(x, p, r, now) {
+  const toMin = (t) => { const [h, m] = t.split(":").map(Number); return h * 60 + m; };
+  const lastDay = p.nights ? p.return_date : p.date;
+  const stamp = now.toISOString().replace(/[-:]/g, "").slice(0, 15) + "Z";
+  const legs = (j) => j.legs.map((l) => `Train ${l.train}: ${l.from} ${l.dep} -> ${l.to} ${l.arr}`).join("\n");
+  const note = `Scheduled MTA times, not live. Check ${p.schedule_url || "the MTA TrainTime app"} on the day.`;
+  const events = [];
+  const ev = (key, title, day, start, end, desc, alarmMin) => events.push([
+    "BEGIN:VEVENT", `UID:${p.date}-${key}-${stamp}@trailtrain`, `DTSTAMP:${stamp}`,
+    `DTSTART;TZID=America/New_York:${icsTime(day, start)}`, `DTEND;TZID=America/New_York:${icsTime(day, Math.max(end, start + 5))}`,
+    `SUMMARY:${icsText(title)}`, `DESCRIPTION:${icsText(desc)}`,
+    ...(alarmMin != null ? ["BEGIN:VALARM", "ACTION:DISPLAY", `DESCRIPTION:${icsText(title)}`, `TRIGGER:-PT${alarmMin}M`, "END:VALARM"] : []),
+    "END:VEVENT"]);
+  const out = p.outbound, arrOut = out.arr_min >= out.dep_min ? out.arr_min : out.arr_min + 1440;
+  ev("out", `🚆 Train to ${p.station.name} (${x.name})`, p.date, out.dep_min, arrOut, `${legs(out)}\nFrom ${p.start.name}. ${p.start_note || ""}\n${note}`, 30);
+  const leave = r.train.dep_min - p.access.minutes - p.buffer_min;
+  ev("leave", `⏰ Leave ${x.name} now`, lastDay, leave, leave + 15,
+    `${p.access.mode === "walk" ? "Walk" : "Taxi"} about ${p.access.minutes} min to ${p.station.name} for the ${r.train.dep} train, with ${p.buffer_min} min spare.`, 15);
+  const back = r.train, backArr = back.arr_min >= back.dep_min ? back.arr_min : back.arr_min + 1440;
+  ev("home", `🚆 Train home ${back.dep} from ${p.station.name}`, lastDay, back.dep_min, backArr, `${legs(back)}\n${note}`, 0);
+  const last = p.last_two[p.last_two.length - 1];
+  if (last.dep_min !== back.dep_min) {
+    ev("backup", `🆘 Backup: last train home ${last.dep}`, lastDay, last.dep_min, last.dep_min + 10,
+      `Only if you miss the ${back.dep}. ${legs(last)}\n${note}`, null);
+  }
+  return ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//TrailTrain//Day trips from NYC//EN", "CALSCALE:GREGORIAN", "METHOD:PUBLISH",
+    ...NY_TZ, ...events.flat(), "END:VCALENDAR"].map(icsFold).join("\r\n") + "\r\n";
+}
+
+function buildOfflineHtml(x, p, r, now) {
+  const pl = x.place, st = x.stay_checked || {};
+  const wx = (p.weather && p.weather.days || []).map((d) => `<li>${esc(d.date)}: ${d.emoji} ${esc(d.label)}, ${Math.round(d.tmax_c * 9 / 5 + 32)}°/${Math.round(d.tmin_c * 9 / 5 + 32)}°F (${d.tmax_c}°/${d.tmin_c}°C), ${d.rain_pct ?? 0}% rain, sunset ${esc(d.sunset)}</li>`).join("");
+  const steps = r.steps.map((s, k) => `${p.nights && (k === 0 || r.steps[k - 1].day !== s.day) ? `<li class="d">Day ${s.day}</li>` : ""}<li><b>${esc(s.time)}${s.end ? "–" + esc(s.end) : ""}</b> ${esc(s.title)}${s.detail ? ` <i>${esc(s.detail)}</i>` : ""}</li>`).join("");
+  const link = (u, t) => u ? `<li><a href="${safeHref(u)}">${esc(t)}</a> <small>${esc(u)}</small></li>` : "";
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${esc(x.name)} · TrailTrain</title><style>body{font:16px/1.5 system-ui,sans-serif;max-width:680px;margin:20px auto;padding:0 16px;color:#1f2a24}
+.clock{background:#2f6b4f;color:#fff;border-radius:12px;padding:12px 14px}.clock b{font-size:30px}ol{padding-left:20px}li.d{list-style:none;font-weight:800;margin-top:10px;color:#2f6b4f}small{color:#667}</style></head><body>
+<h1>${esc(x.name)}</h1><p>${esc(x.town)} · ${esc(p.date)}${p.nights ? " to " + esc(p.return_date) + " (1 night)" : ""} · from ${esc(p.start.name)}</p>
+<div class="clock">Leave by <b>${hhmm(r.train.dep_min - p.access.minutes - p.buffer_min)}</b>${p.nights ? " on " + esc(p.return_label) : ""} for the ${esc(r.train.dep)} train from ${esc(p.station.name)}.<br>Backup: the last train at ${esc(p.last_two[p.last_two.length - 1].dep)}.</div>
+<h2>Your plan</h2><ol>${steps}</ol>
+${p.nights ? `<h2>Where to stay</h2><p>${st.verified ? esc(st.name) + " (AI suggestion, found on " + esc(st.found_on) + "; check availability)" : "Not verified: find a place near " + esc(x.town)}</p>` : ""}
+${wx ? `<h2>Weather forecast</h2><ul>${wx}</ul>` : ""}
+<h2>Links (need internet)</h2><ul>${link(pl.website, "Official website")}${link(p.schedule_url, p.railroad + " schedules")}${link(st.website, "Place to stay")}</ul>
+<p><small>Saved ${esc(now.toISOString().slice(0, 16).replace("T", " "))} UTC from TrailTrain. Train times come from the MTA timetable (scheduled, not live); activities are AI suggestions. Check opening hours on the official website.</small></p>
+</body></html>`;
 }
 
 // ---- Editable timeline: activities can be reordered and resized; train times always come from the plan's timetable data.
@@ -348,7 +601,49 @@ function fitMessage(p, r) {
     last: `⚠ Only the last train (${esc(r.train.dep)}) still works, so there is no backup. Shorten or move something.`,
     miss: `✕ Too long: activities end at ${hhmm(r.end)}, after the last train you can catch. Shorten, remove time, or move something${p.nights ? " to Day 1" : ""}.`,
   }[r.fit];
-  return `<div class="fit ${r.fit}">${msg}${day1}</div>`;
+  const lastDay = sunsetOn(p, p.nights ? p.return_date : p.date), firstDay = sunsetOn(p, p.date);
+  const dark = lastDay && r.end > lastDay.min ? `<div class="sun">🌇 Sunset is at ${esc(lastDay.time)}${p.nights ? " on Day 2" : ""}; your last activity ends at ${hhmm(r.end)}, after dark. Bring a headlamp or do outdoor parts earlier.</div>`
+    : p.nights && firstDay && r.day1End > firstDay.min ? `<div class="sun">🌇 Sunset on Day 1 is at ${esc(firstDay.time)}; Day 1 activities end at ${hhmm(r.day1End)}, after dark.</div>` : "";
+  return `<div class="fit ${r.fit}">${msg}${day1}${dark}</div>`;
+}
+
+function sunsetOn(p, day) {
+  const w = p.weather && p.weather.days.find((d) => d.date === day);
+  if (!w || !w.sunset) return null;
+  const [h, m] = w.sunset.split(":").map(Number);
+  return { time: w.sunset, min: h * 60 + m };
+}
+
+// ---- Weather: real Open-Meteo forecast. Tap the panel to switch °F/°C; tabs switch days on 1-night trips.
+const temp = (c) => c == null ? "–" : UNIT === "F" ? Math.round(c * 9 / 5 + 32) : c;
+
+function wxTag(p) {
+  const d = p.weather && p.weather.days[0];
+  return d ? `<span class="tag">${d.emoji} ${temp(d.tmax_c)}°/${temp(d.tmin_c)}°${UNIT} · ${d.rain_pct ?? 0}% rain</span>` : "";
+}
+
+function renderWeather(p) {
+  const w = p.weather || { days: [] }, el = $("wx");
+  if (!el) return;
+  if (!w.days.length) { el.innerHTML = `<div class="mood mood-cloudy"><b>Weather</b><div class="muted">No forecast yet for this date: forecasts reach about 16 days ahead. Check again closer to the trip.</div></div>`; return; }
+  const d = w.days[Math.min(WXDAY, w.days.length - 1)];
+  el.innerHTML = `<div class="mood mood-${esc(d.mood)}" role="button" tabindex="0" title="Tap to switch °F / °C">
+      <div class="row"><span class="big">${d.emoji}</span>
+        <div><div class="temp">${temp(d.tmax_c)}° <span class="muted" style="font-size:16px">/ ${temp(d.tmin_c)}°${UNIT}</span></div>
+        <div>${esc(d.label)} · ${d.rain_pct ?? 0}% chance of rain</div>
+        <div class="muted">🌅 ${esc(d.sunrise)} · 🌇 ${esc(d.sunset)}</div></div></div>
+      <ul style="margin:8px 0 0 18px;padding:0">${d.tips.map((t) => `<li>${esc(t)}</li>`).join("")}</ul>
+      <div class="tabs">${w.days.length > 1 ? w.days.map((x, k) => `<button type="button" data-day="${k}" class="${k === WXDAY ? "on" : ""}">Day ${k + 1}</button>`).join("") : ""}
+        <button type="button" data-unit="1">°${UNIT === "F" ? "C" : "F"}</button></div>
+      <div class="muted" style="font-size:12px;margin-top:6px">${esc(d.date)} · ${esc(w.source)}</div></div>`;
+  const box = el.querySelector(".mood");
+  const flip = () => { UNIT = UNIT === "F" ? "C" : "F"; renderWeather(p); savePrefs(); };
+  box.onclick = (e) => {
+    const b = e.target.closest("button");
+    if (b && b.dataset.day) { WXDAY = +b.dataset.day; return renderWeather(p); }
+    flip();
+  };
+  box.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); flip(); } };
 }
 
 // PostHog: what kind of edit and whether the day still fits. Never the activity names or times.
@@ -362,6 +657,7 @@ function renderTimeline() {
   EDIT.fit = r.fit;
   const seq = seqOf(), pos = (id) => seq.indexOf(id);
   $("fit").innerHTML = fitMessage(p, r);
+  renderWait(r);
   $("tl").innerHTML = r.steps.map((s, k) => {
     const head = p.nights && (k === 0 || r.steps[k - 1].day !== s.day) ? `<li class="dayhead">Day ${s.day} · ${esc(s.day === 1 ? LAST.date_label : p.return_label)}</li>` : "";
     const body = `<span class="time">${esc(s.time)}${s.end ? "–" + esc(s.end) : ""}</span> ${ICON[s.kind] || ""} ${esc(s.title)}
@@ -433,7 +729,58 @@ function drawMap(p, pl, name) {
   map.fitBounds([st, pt], { padding: [40, 40], maxZoom: 15 });
 }
 
+// ---- Memory: preferences and recent searches live in Supabase, keyed by an anonymous ID in an HttpOnly
+// cookie set by the server. Nothing is kept in localStorage. If memory is off, the page works the same.
+const MEM = { on: false, prefs: {}, ready: false, timer: null, recent: [] };
+
+async function loadMemory() {
+  try {
+    const m = await api("/api/me");
+    MEM.on = m.memory; MEM.prefs = m.prefs || {};
+    MEM.recent = m.searches || []; renderRecent(MEM.recent);
+  } catch (e) { MEM.on = false; }
+  MEM.ready = true; applyPrefs();
+}
+
+function applyPrefs() {
+  const pr = MEM.prefs;
+  if (pr.origin && STATIONS.some((s) => s.id === pr.origin)) $("origin").value = pr.origin;
+  if (pr.length) $("length").value = pr.length;
+  if (pr.unit) UNIT = pr.unit;
+}
+
+function savePrefs() {
+  if (!MEM.on || !MEM.ready) return;
+  MEM.prefs = { origin: $("origin").value, length: $("length").value, unit: UNIT };
+  clearTimeout(MEM.timer);  // wait until the user stops changing things
+  MEM.timer = setTimeout(() => api("/api/prefs", { prefs: MEM.prefs }).catch(() => {}), 600);
+}
+
+function renderRecent(list) {
+  $("memory").classList.toggle("hidden", !MEM.on);
+  $("recent").innerHTML = list.length ? list.map((x, i) => `<button class="chip" type="button" data-recent="${i}" title="${esc((x.trip_date || "") + " · " + (x.length || "any"))}">↺ ${esc(x.text.length > 60 ? x.text.slice(0, 57) + "…" : x.text)}</button>`).join("")
+    : `<span class="muted" style="font-size:13px">None yet. Your searches will show up here next time.</span>`;
+  $("recent").querySelectorAll("[data-recent]").forEach((b) => b.onclick = () => {
+    if (SEARCH) return;
+    const x = list[+b.dataset.recent];
+    $("q").value = x.text;
+    if (x.origin && STATIONS.some((s) => s.id === x.origin)) $("origin").value = x.origin;
+    if (x.length) $("length").value = x.length;
+    runSearch(false);
+  });
+}
+
+$("origin").addEventListener("change", savePrefs);
+$("length").addEventListener("change", savePrefs);
+$("forget").onclick = async () => {
+  if (!confirm("Delete your saved preferences and search history? This can't be undone.")) return;
+  try { await api("/api/forget", {}); } catch (e) {}
+  MEM.prefs = {}; MEM.recent = []; renderRecent([]); $("memory").classList.add("hidden"); MEM.on = false;
+  $("loc-msg").textContent = "Done: your saved preferences and searches were deleted.";
+};
+
 loadStations();
+loadMemory();
 </script>
 </body>
 </html>
