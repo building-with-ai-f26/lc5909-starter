@@ -250,6 +250,7 @@ $("themes").innerHTML = THEMES.map((t, i) => `<button class="theme" type="button
 $("themes").querySelectorAll("[data-theme]").forEach((b) => b.onclick = () => {
   if (SEARCH) return;
   const t = THEMES[+b.dataset.theme];
+  track("picked_theme", { theme: t.title });
   $("q").value = t.q;
   $("length").value = t.length || "any";
   runSearch(false);
@@ -935,6 +936,7 @@ async function saveTrip(x, p) {
     const res = await api("/api/my-trips", { plan });
     MEM.trips = [{ id: res.id, place_name: x.name, trip_date: p.date, plan, reviewed: false }, ...MEM.trips].slice(0, 10);
     renderTrips();
+    track("saved_trip", { nights: p.nights, hours: (p.hours && p.hours.status) || "unknown", has_cost: !!p.cost });
     $("goingMsg").textContent = "Saved to “Your trips”. After the trip, tell us what TrailTrain got right.";
   } catch (e) { $("going").disabled = false; $("goingMsg").textContent = e.message; }
 }
@@ -974,6 +976,8 @@ function openReview(t) {
     try {
       const res = await api("/api/reviews", { trip_id: t.id, review });
       t.reviewed = true; renderTrips(); loadAccuracy();
+      track("sent_review", { public: review.public, overall: review.overall, match: review.match, ...review.answers,
+        has_text: !!review.text.trim() });  // the answers are fixed choices; the text itself is never sent
       $("revMsg").textContent = res.public ? "Thanks! Your review is now public." : "Thanks! Saved privately.";
     } catch (e) { $("revSend").disabled = false; $("revMsg").textContent = e.message; }
   };
