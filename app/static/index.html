@@ -394,8 +394,16 @@ function openPlan(i) {
   $("resetTl").onclick = () => { EDIT.acts = EDIT.orig.map((a) => ({ ...a })); renderTimeline(); edited("reset"); };
   WAIT.pick = "plan"; WAIT.simStart = null; WAIT.x = x;
   renderTimeline();
-  $("dlIcs").onclick = () => download(fileName(x, p, "ics"), buildIcs(x, p, retime(p, EDIT.acts), new Date()), "text/calendar");
-  $("dlHtml").onclick = () => download(fileName(x, p, "html"), buildOfflineHtml(x, p, retime(p, EDIT.acts), new Date()), "text/html");
+  $("dlIcs").onclick = () => {
+    const r = retime(p, EDIT.acts);
+    download(fileName(x, p, "ics"), buildIcs(x, p, r, new Date()), "text/calendar");
+    track("saved_offline", { kind: "calendar", nights: p.nights, fit: r.fit, edited: (EDIT.edits || 0) > 0 });
+  };
+  $("dlHtml").onclick = () => {
+    const r = retime(p, EDIT.acts);
+    download(fileName(x, p, "html"), buildOfflineHtml(x, p, r, new Date()), "text/html");
+    track("saved_offline", { kind: "offline_copy", nights: p.nights, fit: r.fit, edited: (EDIT.edits || 0) > 0 });
+  };
   drawMap(p, pl, x.name);
 }
 
@@ -462,6 +470,7 @@ function renderWait(r) {
     try {
       if (navigator.share) { await navigator.share({ title: "My ride home", text }); $("shareMsg").textContent = "Shared."; }
       else { await navigator.clipboard.writeText(text); $("shareMsg").textContent = "Copied. Paste it into a message to a friend."; }
+      track("shared_ride", { method: navigator.share ? "share_sheet" : "copy", train: pick.key, simulated: !!WAIT.simStart });
     } catch (e) { $("shareMsg").textContent = e.name === "AbortError" ? "" : text; }
   };
   const tick = () => {
