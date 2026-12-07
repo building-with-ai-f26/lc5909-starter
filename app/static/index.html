@@ -94,6 +94,12 @@
     .fit.later, .fit.last { background:var(--warn-soft); color:var(--warn); }
     .fit.miss { background:#fde2e1; color:#a32020; }
     .fit .sun { margin-top:4px; color:#8a4b00; }
+    .wait { border:1px solid var(--border); border-radius:14px; padding:12px 14px; margin:12px 0; background:#fff; }
+    .wait .count { font-size:28px; font-weight:800; font-variant-numeric:tabular-nums; color:var(--accent); }
+    .wait .tabs { display:flex; gap:6px; flex-wrap:wrap; margin:6px 0; }
+    .wait .tabs button { background:#fff; border:1px solid var(--border); border-radius:999px; padding:4px 12px; min-height:32px; cursor:pointer; color:var(--text); font-size:13px; }
+    .wait .tabs button.on { background:var(--accent); border-color:var(--accent); color:#fff; }
+    .demo { display:inline-block; background:#eee; color:#555; border-radius:6px; padding:1px 6px; font-size:11px; font-weight:700; letter-spacing:.02em; }
     /* Weather mood: colors (and a gentle animation for rain and snow) follow the forecast */
     .mood { position:relative; overflow:hidden; border-radius:14px; padding:14px 16px; margin:12px 0; border:1px solid var(--border); cursor:pointer; }
     .mood > * { position:relative; z-index:1; }
@@ -339,6 +345,7 @@ function openPlan(i) {
         <div id="wx"></div>
         <h3>Trains home from ${esc(p.station.name)}${p.nights ? " on " + esc(p.return_label) : ""}</h3>
         <p>Suggested: <b>${esc(p.recommended_return.dep)}</b> → ${esc(p.start.name)} ${esc(p.recommended_return.arr)}<br><span class="muted">Last two of the day:</span><br>${last2}</p>
+        <div id="wait"></div>
         ${p.start_note ? `<p class="note">${esc(p.start_note)}</p>` : ""}
         ${p.access.mode === "taxi" ? `<p class="note">🚕 ${p.access.km} km from the station: book a local taxi for the way back in advance; there may be none waiting.</p>` : ""}
         ${x.seasonal_note ? `<p class="note">⚠ ${esc(x.seasonal_note)} <span class="tag ai">AI note</span></p>` : ""}
@@ -373,10 +380,89 @@ function openPlan(i) {
   EDIT = { p, orig: p.timeline.filter((s) => s.kind === "activity").map((s, k) => ({ id: k, title: s.title, minutes: s.minutes, day: s.day || 1 })) };
   EDIT.acts = EDIT.orig.map((a) => ({ ...a }));
   $("resetTl").onclick = () => { EDIT.acts = EDIT.orig.map((a) => ({ ...a })); renderTimeline(); edited("reset"); };
+  WAIT.pick = "plan"; WAIT.simStart = null; WAIT.x = x;
   renderTimeline();
   $("dlIcs").onclick = () => download(fileName(x, p, "ics"), buildIcs(x, p, retime(p, EDIT.acts), new Date()), "text/calendar");
   $("dlHtml").onclick = () => download(fileName(x, p, "html"), buildOfflineHtml(x, p, retime(p, EDIT.acts), new Date()), "text/html");
   drawMap(p, pl, x.name);
+}
+
+// ---- Waiting for the train: a real countdown to the train home, and a "share my ride home" message
+// for a friend. The platform status is DEMO data (no live MTA feed yet) and is labeled so on the page.
+const WAIT = { pick: "plan", simStart: null, x: null, timer: null };
+
+// Current wall-clock time in New York as {date: "YYYY-MM-DD", min: minutes after midnight}
+function nyNow(d) {
+  const parts = Object.fromEntries(new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" }).formatToParts(d).map((x) => [x.type, x.value]));
+  return { date: `${parts.year}-${parts.month}-${parts.day}`, min: +parts.hour * 60 + +parts.minute + +parts.second / 60 };
+}
+
+// Minutes from `now` ({date, min}) until a train at `depMin` on `day`; negative once it has left
+function minutesUntil(day, depMin, now) {
+  const days = Math.round((Date.parse(day + "T00:00:00Z") - Date.parse(now.date + "T00:00:00Z")) / 86400000);
+  return days * 1440 + depMin - now.min;
+}
+
+function countdownText(m) {
+  if (m < -1) return `Left ${Math.round(-m)} min ago`;
+  if (m < 0) return "Leaving now";
+  if (m >= 1440) return `In ${Math.floor(m / 1440)} day${m >= 2880 ? "s" : ""}`;
+  const h = Math.floor(m / 60), mm = Math.floor(m % 60), ss = Math.floor((m * 60) % 60);
+  return h ? `${h} h ${mm} min` : `${mm} min ${String(ss).padStart(2, "0")} s`;
+}
+
+// Demo platform status: the same made-up track for the same train every time
+function demoStatus(train) {
+  let h = 0; for (const c of String(train)) h = (h * 31 + c.charCodeAt(0)) % 997;
+  return { status: "On time", track: 1 + (h % 6) };
+}
+
+function shareText(x, p, j, backup) {
+  const first = j.legs[0], last = j.legs[j.legs.length - 1];
+  return `Heading home from ${x.name}: ${p.railroad || "the train"} at ${j.dep} from ${first.from}, arriving ${last.to} at ${j.arr}` +
+    (j.legs.length > 1 ? ` (change at ${j.legs.slice(1).map((l) => l.from).join(", ")})` : "") +
+    (backup && backup.dep_min !== j.dep_min ? `. Backup: the last train at ${backup.dep}.` : ".") +
+    " Scheduled time, not live. Sent from TrailTrain.";
+}
+
+function renderWait(r) {
+  const p = EDIT.p, x = WAIT.x, el = $("wait");
+  if (!el || !x) return;
+  const last = p.last_two[p.last_two.length - 1];
+  const options = [{ key: "plan", label: `Your train ${r.train.dep}`, j: r.train }];
+  if (last.dep_min !== r.train.dep_min) options.push({ key: "last", label: `Backup: last train ${last.dep}`, j: last });
+  const pick = options.find((o) => o.key === WAIT.pick) || options[0], j = pick.j, day = p.nights ? p.return_date : p.date;
+  const st = demoStatus(j.legs[0].train);
+  el.innerHTML = `<div class="wait"><b>🚉 Waiting for the train</b>
+    <div class="tabs">${options.map((o) => `<button type="button" data-pick="${o.key}" class="${o.key === pick.key ? "on" : ""}">${esc(o.label)}</button>`).join("")}</div>
+    <div class="muted">${esc(j.legs[0].from)} → ${esc(j.legs[j.legs.length - 1].to)} · leaves ${esc(j.dep)} · arrives ${esc(j.arr)}</div>
+    <div class="count" id="waitClock" aria-live="off"></div>
+    <div id="waitHint" class="muted"></div>
+    <div style="margin-top:6px">${esc(st.status)} · Track ${st.track} <span class="demo">DEMO DATA, NOT LIVE</span></div>
+    <div class="tabs" style="margin-top:10px">
+      <button type="button" id="shareRide">📤 Share my ride home</button>
+      <button type="button" id="simDay">${WAIT.simStart ? "Back to real time" : "▶ Simulate trip day"}</button>
+    </div><div id="shareMsg" class="muted"></div></div>`;
+  el.querySelectorAll("[data-pick]").forEach((b) => b.onclick = () => { WAIT.pick = b.dataset.pick; renderWait(r); });
+  $("simDay").onclick = () => { WAIT.simStart = WAIT.simStart ? null : { at: Date.now(), min: j.dep_min - 25 }; renderWait(r); };
+  $("shareRide").onclick = async () => {
+    const text = shareText(x, p, j, last);
+    try {
+      if (navigator.share) { await navigator.share({ title: "My ride home", text }); $("shareMsg").textContent = "Shared."; }
+      else { await navigator.clipboard.writeText(text); $("shareMsg").textContent = "Copied. Paste it into a message to a friend."; }
+    } catch (e) { $("shareMsg").textContent = e.name === "AbortError" ? "" : text; }
+  };
+  const tick = () => {
+    if (!$("waitClock")) { clearInterval(WAIT.timer); return; }
+    const now = WAIT.simStart ? { date: day, min: WAIT.simStart.min + (Date.now() - WAIT.simStart.at) / 60000 } : nyNow(new Date());
+    const m = minutesUntil(day, j.dep_min, now);
+    $("waitClock").textContent = countdownText(m);
+    $("waitHint").textContent = WAIT.simStart ? "Simulated: 25 minutes before the train." :
+      m >= 1440 ? `On ${p.nights ? p.return_label : LAST.date_label}.` : "";
+    if (m >= 0 && m <= 10) $("waitHint").textContent = "Head to the platform now.";
+    else if (m < 0 && m > -60 && pick.key === "plan" && options.length > 1) $("waitHint").textContent = `Missed it? Your backup is the last train at ${last.dep}.`;
+  };
+  clearInterval(WAIT.timer); tick(); WAIT.timer = setInterval(tick, 1000);
 }
 
 // ---- Offline pack: a calendar file with alarms, and a single-file copy of the plan. Built in the browser.
@@ -550,6 +636,7 @@ function renderTimeline() {
   EDIT.fit = r.fit;
   const seq = seqOf(), pos = (id) => seq.indexOf(id);
   $("fit").innerHTML = fitMessage(p, r);
+  renderWait(r);
   $("tl").innerHTML = r.steps.map((s, k) => {
     const head = p.nights && (k === 0 || r.steps[k - 1].day !== s.day) ? `<li class="dayhead">Day ${s.day} · ${esc(s.day === 1 ? LAST.date_label : p.return_label)}</li>` : "";
     const body = `<span class="time">${esc(s.time)}${s.end ? "–" + esc(s.end) : ""}</span> ${ICON[s.kind] || ""} ${esc(s.title)}

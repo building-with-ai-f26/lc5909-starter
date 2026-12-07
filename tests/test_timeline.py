@@ -35,6 +35,9 @@ class EditableTimelineTest(unittest.TestCase):
     def test_offline_pack_calendar_and_copy(self):
         self.assertIn("all checks pass", self.run_node("offline_check.js"))
 
+    def test_waiting_for_the_train(self):
+        self.assertIn("all checks pass", self.run_node("wait_check.js"))
+
 
 def make_plans():
     """Plans built from the fake timetable: a day trip to Cold Spring and one night near Beacon."""
