@@ -15,7 +15,7 @@ import re
 import urllib.error
 import urllib.parse
 import urllib.request
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 MAX_SEARCHES = 10
 TIMEOUT = 6
@@ -209,16 +209,21 @@ def stats(rows):
             "avg_match": round(sum(r["match"] for r in rows) / n, 1)}
 
 
-def popular(limit=6, scan=500):
+def popular(limit=6, scan=500, today=None):
     """Where people went recently: saved trips grouped by place. Only counts and averages, never who went.
-    Stay = the average 'How long did you stay?' from reviews, else the planned visit length."""
-    rows = request("GET", "tt_trips", {"select": "place_key,place_name,plan,created_at,tt_reviews(answers)",
+    Stay = the average 'How long did you stay?' from reviews, else the planned visit length.
+    week = how many different people had a trip there in the last 7 days (trip date, up to today)."""
+    today = today or datetime.now(timezone.utc).date()
+    week_from = (today - timedelta(days=6)).isoformat()
+    rows = request("GET", "tt_trips", {"select": "user_id,place_key,place_name,trip_date,plan,created_at,tt_reviews(answers)",
                                        "order": "created_at.desc", "limit": str(scan)}) or []
     places = {}
     for r in rows:
-        p = places.setdefault(r["place_key"], {"name": r["place_name"], "trips": 0, "stays": [], "planned": [],
+        p = places.setdefault(r["place_key"], {"name": r["place_name"], "trips": 0, "stays": [], "planned": [], "week": set(),
                                                "about": None, "photo": None, "town": None, "last": r["created_at"]})
         p["trips"] += 1
+        if week_from <= (r.get("trip_date") or "") <= today.isoformat():
+            p["week"].add(r.get("user_id"))  # used only to count people; never returned
         plan = r.get("plan") or {}
         for k in ("about", "photo", "town"):
             p[k] = p[k] or plan.get(k)
@@ -232,6 +237,7 @@ def popular(limit=6, scan=500):
     for p in places.values():
         mins = p["stays"] or p["planned"]
         out.append({"name": p["name"], "town": p["town"], "about": p["about"], "photo": p["photo"], "travelers": p["trips"],
+                    "travelers_week": len(p["week"]),
                     "stay_minutes": round(sum(mins) / len(mins)) if mins else None,
                     "stay_source": "reviews" if p["stays"] else ("planned" if p["planned"] else None), "last": p["last"]})
     out.sort(key=lambda x: (x["travelers"], x["last"]), reverse=True)  # most travelers, then most recent
