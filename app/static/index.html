@@ -239,7 +239,42 @@ $("themes").querySelectorAll("[data-theme]").forEach((b) => b.onclick = () => {
 });
 $("q").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); if (!SEARCH) $("go").click(); } });
 
-const STEPS = ["Reading what you want…", "Finding real places that match…", "Checking each place on Wikipedia and OpenStreetMap…", "Checking trains there and back on the MTA timetable…", "Collecting photos and official websites…"];
+// Streamed search: the server sends one JSON object per line (status, meta, result, done or error),
+// so real progress shows and each card appears as soon as it is ready.
+async function streamSearch(body, signal, onEvent) {
+  const res = await fetch("/api/search", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...body, stream: true }), signal });
+  if (!res.ok) {  // refused before planning started (rate limit, bad input, loading): a normal JSON error
+    let data = {}; try { data = await res.json(); } catch (e) {}
+    const err = new Error(data.error || "Request failed"); err.status = res.status; throw err;
+  }
+  const handle = (line) => {
+    if (!line.trim()) return null;
+    const ev = JSON.parse(line);
+    if (ev.type === "error") { const err = new Error(ev.error); err.status = ev.status; throw err; }
+    if (ev.type === "done") return ev.data;
+    onEvent(ev.type, ev.data); return null;
+  };
+  let buf = "", done = null;
+  if (res.body && res.body.getReader) {
+    const reader = res.body.getReader(), dec = new TextDecoder();
+    for (;;) {
+      const { value, done: end } = await reader.read();
+      if (end) break;
+      buf += dec.decode(value, { stream: true });
+      let nl;
+      while ((nl = buf.indexOf("\n")) >= 0) { done = handle(buf.slice(0, nl)) || done; buf = buf.slice(nl + 1); }
+    }
+  } else { buf = await res.text(); }
+  for (const line of buf.split("\n")) done = handle(line) || done;
+  if (!done) throw new Error("The connection was lost before the plan was finished. Please try again.");
+  return done;
+}
+
+function showProgress(text) {
+  const el = $("progress");
+  if (el) el.innerHTML = `<span class="spinner"></span> ${esc(text)}`;
+  else $("status").innerHTML = `<p class="muted" id="progress"><span class="spinner"></span> ${esc(text)}</p>`;
+}
 
 let SEARCH = null;  // the running search's AbortController: pressing the button again while it runs stops it
 let SHOWN = [], BATCH = 0, FROM_FU = false;  // FROM_FU: this search came from tapping an answer to the AI's question  // places already shown for these words, so "Show different places" can ask for others
@@ -257,10 +292,25 @@ async function runSearch(more) {
   const exclude = more ? SHOWN.slice(-50) : [], fromFollowUp = FROM_FU;
   FROM_FU = false;
   $("detail").classList.add("hidden"); $("results").innerHTML = "";
-  let i = 0; $("status").innerHTML = `<p class="muted">${STEPS[0]}</p>`;
-  const tick = setInterval(() => { i = Math.min(i + 1, STEPS.length - 1); $("status").innerHTML = `<p class="muted">${STEPS[i]}</p>`; }, 2500);
+  showProgress("Reading what you want…");
+  const partial = [];
+  const onEvent = (kind, data) => {
+    if (SEARCH !== ctrl) return;
+    if (kind === "status") showProgress(data);
+    if (kind === "meta") {
+      LAST = { ...data, results: partial, rejected: [] };
+      $("status").innerHTML = `<h2>Planning trips for ${esc(data.date_label)}${data.theme ? " · " + esc(data.theme) : ""}</h2><p class="muted" id="progress"></p>`
+        + data.notes.map((n) => `<p class="note">${esc(n)}</p>`).join("");
+      $("results").innerHTML = `<div class="cards" id="cards"></div>`;
+    }
+    if (kind === "result" && $("cards")) {
+      partial[data.rank] = data.result;
+      $("cards").innerHTML = partial.map((x, k) => x ? card(x, k) : "").join("");
+      document.querySelectorAll(".card").forEach((el) => el.onclick = () => openPlan(+el.dataset.i));
+    }
+  };
   try {
-    const r = await api("/api/search", { text, origin: $("origin").value, date: $("date").value || null, length: $("length").value, exclude, latest: $("latest").value || null }, ctrl.signal);
+    const r = await streamSearch({ text, origin: $("origin").value, date: $("date").value || null, length: $("length").value, exclude, latest: $("latest").value || null }, ctrl.signal, onEvent);
     for (const x of [...r.results, ...r.rejected]) if (!SHOWN.includes(x.name)) SHOWN.push(x.name);
     LAST = r; renderResults(r);
     if (MEM.on && !more) {  // the server saves it too; show it now without another request
@@ -279,7 +329,7 @@ async function runSearch(more) {
       track("searched_trip", { ok: false, status: e.status || 0 });
     }
   } finally {
-    clearInterval(tick); btn.textContent = "Plan my trip"; btn.title = "";
+    btn.textContent = "Plan my trip"; btn.title = "";
     if (SEARCH === ctrl) SEARCH = null;
   }
 }

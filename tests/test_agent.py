@@ -434,6 +434,24 @@ class LatestDepartureTest(StubbedWeb):
         self.assertTrue(any("latest departure" in x["reason"] for x in r["rejected"]))
 
 
+class StreamEventsTest(StubbedWeb):
+    def test_events_come_in_order_and_match_the_answer(self):
+        events = []
+        suggest = lambda text, today, avoid=None: llm.normalize_search(AI_REPLY, today)
+        r = agent.search("hike", "MNR:1", self.t, now=datetime(2026, 12, 6, 10, 0), suggest=suggest, length="day",
+                         on_event=lambda kind, data: events.append((kind, data)))
+        kinds = [k for k, _ in events]
+        self.assertEqual(kinds[0], "status")
+        self.assertLess(kinds.index("meta"), kinds.index("result"))
+        meta = next(d for k, d in events if k == "meta")
+        self.assertEqual((meta["date"], meta["theme"]), ("2026-12-09", "Hike and views"))
+        self.assertNotIn("results", meta)
+        streamed = [d for k, d in events if k == "result"]
+        self.assertEqual([d["result"]["name"] for d in sorted(streamed, key=lambda d: d["rank"])],
+                         [x["name"] for x in r["results"]])
+        self.assertTrue(any("Checking" in d for k, d in events if k == "status"))
+
+
 class AccessTest(unittest.TestCase):
     def test_walk_then_taxi(self):
         self.assertEqual(agent.access(1.0)["mode"], "walk")

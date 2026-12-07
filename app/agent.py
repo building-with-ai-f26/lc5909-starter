@@ -357,13 +357,19 @@ def day2_minutes(c):
     return sum(a["minutes"] for a in c["activities"] if a.get("day") == 2) or 120
 
 
-def check(cands, transit, day, origin_id, earliest, source, room, nights=0, auto_overnight=False, latest=None):
+def check(cands, transit, day, origin_id, earliest, source, room, nights=0, auto_overnight=False, latest=None,
+          say=None, on_result=None):
     """Verify candidates and plan each one. Returns (results, rejected); at most `room` results.
 
     auto_overnight: a day trip that only fails for lack of time is tried again with one night.
+    say(text): progress for the page. on_result(result): called as soon as a place is accepted.
     """
+    say = say or (lambda text: None)
     results, rejected = [], []
+    say(f"Checking {len(cands)} places on Wikipedia and OpenStreetMap…")
     found, missing, skipped = resolve(cands)
+    if found:
+        say(f"Checking trains there and back for {len(found)} real places…")
     lookups = MAX_HOURS_LOOKUPS
     for c in found:
         if len(results) >= room:
@@ -395,6 +401,8 @@ def check(cands, transit, day, origin_id, earliest, source, room, nights=0, auto
         feed = transit.feeds[plan["station"]["agency"]]
         plan["schedule_url"], plan["railroad"] = feed.schedule_url, feed.name
         results.append(dict(c, plan=plan))
+        if on_result:
+            on_result(results[-1])
     rejected += [{"name": n, "reason": NOT_FOUND} for n in missing]
     rejected += [{"name": n, "reason": NOT_CHECKED} for n in skipped]
     return results, rejected
@@ -407,14 +415,18 @@ SHOWN = "Already shown; the user asked for different places."
 
 
 def search(text, origin_id, transit, now=None, day=None, suggest=None, may_retry=lambda: True, length="any",
-           exclude=(), latest=None):
+           exclude=(), latest=None, on_event=None):
     """Run the whole agent. Returns {"results": [...], "rejected": [...], ...}.
 
     length: "day" or "overnight" forces the trip length; "any" follows the words (AI "nights") and lets a
     day trip that is too short become overnight. may_retry() is asked before the second AI call.
     exclude: place names already shown ("Show different places"); the AI is asked for others.
     latest: "HH:MM" the user must leave by (only trains leaving by then count).
+    on_event(kind, data): for streaming to the page: ("status", text), ("meta", the search so far),
+    ("result", {"rank", "result"}) as soon as each plan is complete. The return value is the full answer.
     """
+    emit = on_event or (lambda kind, data: None)
+    emit("status", "Reading what you want…")
     now = now or now_ny()
     today = now.date()
     suggest = suggest or llm.suggest_places
@@ -443,6 +455,8 @@ def search(text, origin_id, transit, now=None, day=None, suggest=None, may_retry
     nights = {"day": 0, "overnight": 1}.get(length, s.get("nights", 0))
     auto = length == "any" and nights == 0
     base["nights"], base["length"] = nights, length if length in LENGTHS else "any"
+    base["source"] = f"MTA GTFS timetable, downloaded {transit.loaded_on} (scheduled times, not live)"
+    emit("meta", {k: v for k, v in base.items() if k not in ("results", "rejected")})
     if not s["candidates"]:
         if exclude:
             notes.append("The AI has no new ideas for these words. Try different words.")
@@ -451,27 +465,44 @@ def search(text, origin_id, transit, now=None, day=None, suggest=None, may_retry
         base["notes"].append("The MTA timetable does not cover that date yet.")
         return base
 
-    source = f"MTA GTFS timetable, downloaded {transit.loaded_on} (scheduled times, not live)"
-    results, rejected = check(s["candidates"], transit, day, origin_id, earliest, source, MAX_RESULTS, nights, auto, latest)
+    source = base["source"]
+    say = lambda text: emit("status", text)  # noqa: E731
+    ex = ThreadPoolExecutor(max_workers=3)
+    futures = []
 
-    if not results and rejected and may_retry():
-        # Fallback: one more AI call that knows what failed, so it can pick reachable places instead.
-        base["retried"] = True
-        try:
-            s2 = suggest(text, today, avoid=shown + rejected)
-        except llm.LLMError:
-            s2 = {"candidates": []}
-        seen = {c["name"].lower() for c in s["candidates"]} | excluded
-        fresh = [c for c in s2["candidates"] if c["name"].lower() not in seen]
-        more, rejected2 = check(fresh, transit, day, origin_id, earliest, source, MAX_RESULTS, nights, auto, latest)
-        results, rejected = more, rejected + rejected2
-        if results:
-            notes.append("The first ideas could not be reached by train that day, so I asked the AI for different places.")
+    def start(result):  # photos, website, weather and alerts in the background; stream it when done
+        rank = len(futures)
 
-    if any(r["plan"].get("auto_overnight") for r in results):
-        notes.append("Some places are too far to see in one day, so they are planned with one night there.")
-    base["rejected"] = rejected
-    with ThreadPoolExecutor(max_workers=3) as ex:
-        base["results"] = list(ex.map(enrich, results))
-    base["source"] = source
+        def work():
+            r = enrich(result)
+            emit("result", {"rank": rank, "result": r})
+            return r
+        futures.append(ex.submit(work))
+
+    try:
+        results, rejected = check(s["candidates"], transit, day, origin_id, earliest, source, MAX_RESULTS, nights, auto,
+                                  latest, say, start)
+
+        if not results and rejected and may_retry():
+            # Fallback: one more AI call that knows what failed, so it can pick reachable places instead.
+            base["retried"] = True
+            say("None of those worked, so I'm asking the AI for different places…")
+            try:
+                s2 = suggest(text, today, avoid=shown + rejected)
+            except llm.LLMError:
+                s2 = {"candidates": []}
+            seen = {c["name"].lower() for c in s["candidates"]} | excluded
+            fresh = [c for c in s2["candidates"] if c["name"].lower() not in seen]
+            more, rejected2 = check(fresh, transit, day, origin_id, earliest, source, MAX_RESULTS, nights, auto, latest,
+                                    say, start)
+            results, rejected = more, rejected + rejected2
+            if results:
+                notes.append("The first ideas could not be reached by train that day, so I asked the AI for different places.")
+
+        if any(r["plan"].get("auto_overnight") for r in results):
+            notes.append("Some places are too far to see in one day, so they are planned with one night there.")
+        base["rejected"] = rejected
+        base["results"] = [f.result() for f in futures]
+    finally:
+        ex.shutdown(wait=False)
     return base

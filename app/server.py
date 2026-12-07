@@ -141,6 +141,37 @@ class Handler(BaseHTTPRequestHandler):
         fwd = self.headers.get("X-Forwarded-For", "")
         return fwd.split(",")[0].strip() or self.client_address[0]
 
+    def _stream_search(self, text, origin, t, kwargs, uid, length):
+        """Answer as NDJSON (one JSON object per line) so the page can show progress and the first card early:
+        {"type": "status"|"meta"|"result"|"done"|"error", ...}. The last line is "done" (the full answer) or "error"."""
+        self.send_response(200)
+        self.send_header("Content-Type", "application/x-ndjson; charset=utf-8")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Accel-Buffering", "no")  # ask proxies not to hold the stream back
+        self.end_headers()
+        lock = threading.Lock()
+
+        def write(obj):
+            with lock:
+                try:
+                    self.wfile.write((json.dumps(obj) + "\n").encode())
+                    self.wfile.flush()
+                except (BrokenPipeError, ConnectionResetError):
+                    pass  # the user stopped the search
+
+        try:
+            result = agent.search(text, origin, t, on_event=lambda kind, data: write({"type": kind, "data": data}), **kwargs)
+        except llm.LLMError as e:
+            return write({"type": "error", "status": 503 if "OPENROUTER_API_KEY" in str(e) else 502, "error": str(e)})
+        except Exception:
+            return write({"type": "error", "status": 500, "error": "Something went wrong. Please try again."})
+        if uid:
+            threading.Thread(target=remember_search, daemon=True,
+                             args=(uid, text, origin, length, result.get("date"))).start()
+        write({"type": "done", "data": result})
+        self.close_connection = True
+
     def _uid(self, create=False):
         """The anonymous user ID from the cookie. Only a well-formed UUID is accepted; with create=True a
         new one is issued. The ID is never taken from the request body."""
@@ -235,16 +266,19 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(400, {"error": "Invalid list of places already shown."})
             if not parse_budget_left():
                 return self._send(429, {"error": "Daily AI limit reached. Try again tomorrow."})
+            kwargs = dict(day=day, length=length, exclude=exclude, latest=latest,
+                          # no fallback AI call if the user already pressed Stop: it would cost money for nothing
+                          may_retry=lambda: not client_gone(self.connection) and parse_budget_left())
+            uid = self._uid()
+            remember = uid and memory.configured() and not exclude  # a new search, not "show different places"
+            if body.get("stream") is True:
+                return self._stream_search(text, origin, t, kwargs, uid if remember else None, length)
             try:
-                result = agent.search(
-                    text, origin, t, day=day, length=length, exclude=exclude, latest=latest,
-                    # no fallback AI call if the user already pressed Stop: it would cost money for nothing
-                    may_retry=lambda: not client_gone(self.connection) and parse_budget_left())
+                result = agent.search(text, origin, t, **kwargs)
             except llm.LLMError as e:
                 status = 503 if "OPENROUTER_API_KEY" in str(e) else 502
                 return self._send(status, {"error": str(e)})
-            uid = self._uid()
-            if uid and memory.configured() and not exclude:  # a new search, not "show different places"
+            if remember:
                 threading.Thread(target=remember_search, daemon=True,
                                  args=(uid, text, origin, length, result.get("date"))).start()
             return self._send(200, result)

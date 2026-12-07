@@ -128,3 +128,54 @@ class StopTest(unittest.TestCase):
             server.agent.search = saved
             server.TRANSIT["data"] = None
             httpd.shutdown()
+
+
+class StreamTest(unittest.TestCase):
+    """POST /api/search with "stream": true answers NDJSON lines; the last one is "done" or "error"."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.httpd = ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
+        cls.base = f"http://127.0.0.1:{cls.httpd.server_address[1]}"
+        threading.Thread(target=cls.httpd.serve_forever, daemon=True).start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.httpd.shutdown()
+
+    def setUp(self):
+        server.HITS.clear()
+        self._search = server.agent.search
+        server.TRANSIT["data"] = make_transit()
+
+    def tearDown(self):
+        server.agent.search = self._search
+        server.TRANSIT["data"] = None
+
+    def lines(self):
+        req = urllib.request.Request(self.base + "/api/search", data=json.dumps(dict(SEARCH, stream=True)).encode(),
+                                     headers={"Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=5) as r:
+            self.assertIn("ndjson", r.headers["Content-Type"])
+            return [json.loads(x) for x in r.read().decode().splitlines() if x.strip()]
+
+    def test_events_then_done(self):
+        def fake(text, origin, t, on_event=None, **kw):
+            on_event("status", "Reading what you want…")
+            on_event("meta", {"date": "2026-12-09"})
+            on_event("result", {"rank": 0, "result": {"name": "A"}})
+            return {"results": [{"name": "A"}], "rejected": [], "date": "2026-12-09"}
+        server.agent.search = fake
+        got = self.lines()
+        self.assertEqual([x["type"] for x in got], ["status", "meta", "result", "done"])
+        self.assertEqual(got[-1]["data"]["results"], [{"name": "A"}])
+
+    def test_ai_error_is_the_last_line(self):
+        def fake(text, origin, t, on_event=None, **kw):
+            on_event("status", "Reading what you want…")
+            raise server.llm.LLMError("The AI service is out of credit (OpenRouter HTTP 402).")
+        server.agent.search = fake
+        got = self.lines()
+        self.assertEqual(got[-1]["type"], "error")
+        self.assertEqual(got[-1]["status"], 502)
+        self.assertIn("402", got[-1]["error"])
