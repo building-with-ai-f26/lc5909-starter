@@ -59,6 +59,11 @@
     details.rej { margin-top:16px; font-size:14px; }
     details.rej li { margin:4px 0; }
     .fixes { display:flex; flex-wrap:wrap; gap:8px; margin:10px 0; }
+    .themes { display:grid; grid-template-columns:repeat(auto-fill, minmax(150px, 1fr)); gap:8px; margin-top:6px; }
+    .theme { display:flex; flex-direction:column; align-items:flex-start; gap:2px; text-align:left; background:#fff; border:1px solid var(--border); border-radius:12px; padding:10px 12px; cursor:pointer; color:var(--text); font-size:14px; min-height:44px; }
+    .theme:hover { border-color:var(--accent); }
+    .theme .ti { font-size:22px; line-height:1.2; }
+    .theme .muted { font-size:12px; }
     .search .bar label.latest { display:flex; align-items:center; gap:6px; font-size:13px; color:var(--muted); white-space:nowrap; }
 
     .detail { background:var(--card); border:1px solid var(--border); border-radius:16px; padding:18px; margin-top:20px; }
@@ -148,12 +153,8 @@
       <input id="date" type="date" aria-label="Date (optional)" title="Date (optional: you can also just say it)" />
       <button class="go" id="go" type="button">Plan my trip</button>
     </div>
-    <div class="examples">
-      <button class="chip" type="button">This Wednesday, a farm where I can feed animals</button>
-      <button class="chip" type="button">Saturday hike with a river view, back by 7pm</button>
-      <button class="chip" type="button">Beach walk on Long Island this Sunday</button>
-      <button class="chip" type="button">A cozy inn in the Hudson Valley for one night this weekend</button>
-    </div>
+    <div class="muted" style="font-size:13px;margin-top:12px">Not sure? Browse a theme:</div>
+    <div class="themes" id="themes"></div>
     <p class="muted" id="loc-msg" style="margin:8px 0 0"></p>
     <div id="memory" class="hidden" style="margin-top:10px">
       <div class="muted" style="font-size:13px">Your recent searches</div>
@@ -217,7 +218,25 @@ $("locate").onclick = () => {
     savePrefs();
   }, () => { $("loc-msg").textContent = "Location not available. Pick your station from the list."; }, { timeout: 8000 });
 };
-document.querySelectorAll(".chip").forEach((c) => c.onclick = () => { $("q").value = c.textContent; $("q").focus(); });
+// ---- Browse by theme: one tap fills in the words (and the trip length) and searches. Uses the date picker if set.
+const THEMES = [
+  { icon: "🐑", title: "Farm animals", sub: "See and feed animals", q: "a farm where I can see and feed animals" },
+  { icon: "🥾", title: "Hike & views", sub: "Trails above the Hudson", q: "a hike with a great view of the Hudson River" },
+  { icon: "🏖️", title: "Beach day", sub: "Long Island shores", q: "a beach walk on Long Island" },
+  { icon: "🏘️", title: "Small-town stroll", sub: "Cafes, shops, river walks", q: "a walkable small town with cafes and shops" },
+  { icon: "🖼️", title: "Art & history", sub: "Museums, historic houses", q: "an art museum or historic house, and lunch nearby" },
+  { icon: "☔", title: "Rainy day", sub: "Mostly indoors", q: "something mostly indoors for a rainy day, like a museum or a market" },
+  { icon: "🍎", title: "Farm stands & cider", sub: "Markets, orchards, tastings", q: "a farm market, orchard or cidery" },
+  { icon: "🛏️", title: "One night away", sub: "A cozy inn, two days", q: "a cozy inn in a small town for one night", length: "overnight" },
+];
+$("themes").innerHTML = THEMES.map((t, i) => `<button class="theme" type="button" data-theme="${i}"><span class="ti">${t.icon}</span><b>${esc(t.title)}</b><span class="muted">${esc(t.sub)}</span></button>`).join("");
+$("themes").querySelectorAll("[data-theme]").forEach((b) => b.onclick = () => {
+  if (SEARCH) return;
+  const t = THEMES[+b.dataset.theme];
+  $("q").value = t.q;
+  $("length").value = t.length || "any";
+  runSearch(false);
+});
 $("q").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); if (!SEARCH) $("go").click(); } });
 
 const STEPS = ["Reading what you want…", "Finding real places that match…", "Checking each place on Wikipedia and OpenStreetMap…", "Checking trains there and back on the MTA timetable…", "Collecting photos and official websites…"];
