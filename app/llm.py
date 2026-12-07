@@ -8,9 +8,12 @@ transit.py works out every train, and anything the model wrote is labeled
 Needs OPENROUTER_API_KEY in .env (see .env.example).
 """
 
+import copy
+import hashlib
 import json
 import os
 import re
+import threading
 import urllib.error
 import urllib.request
 from datetime import date, timedelta
@@ -239,7 +242,32 @@ def to_24h(value):
     return f"{h:02d}:{mins:02d}"
 
 
+# Same words on the same day -> the same AI ideas. Even at temperature 0 the model (and the provider
+# OpenRouter routes to) is not fully deterministic, so without this the same search gave different places.
+# In memory only, wiped on restart; keyed by a hash, so the typed text itself is not kept.
+CACHE_MAX = 200
+_cache = {}  # key -> normalized reply; dicts keep insertion order, so the first key is the oldest
+_cache_lock = threading.Lock()
+
+
+def cache_key(text, today, avoid=None):
+    words = " ".join(str(text).lower().split())
+    names = sorted({" ".join(a["name"].lower().split()) for a in avoid or []})
+    return hashlib.sha256(json.dumps([words, today.isoformat(), names]).encode()).hexdigest()
+
+
 def suggest_places(text, today=None, avoid=None):
-    """avoid: [{"name", "reason"}] from a first try that found nothing; asks for different places."""
+    """avoid: [{"name", "reason"}] places the AI must not suggest again (failed checks, or already shown)."""
     today = today or date.today()
-    return normalize_search(call_openrouter(retry_message(text, avoid) if avoid else text, today), today)
+    key = cache_key(text, today, avoid)
+    with _cache_lock:
+        hit = _cache.pop(key, None)
+        if hit is not None:
+            _cache[key] = hit  # move to the end: recently used
+            return copy.deepcopy(hit)
+    out = normalize_search(call_openrouter(retry_message(text, avoid) if avoid else text, today), today)
+    with _cache_lock:
+        _cache[key] = out
+        while len(_cache) > CACHE_MAX:
+            del _cache[next(iter(_cache))]
+    return copy.deepcopy(out)

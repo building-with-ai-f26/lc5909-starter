@@ -5,7 +5,7 @@
 ## 1. Project Overview
 - **What this repo builds:** TrailTrain, an agent that turns a few keywords ("this Wednesday, a farm where I can feed animals") into 2-3 illustrated day-trip or one-night plans from NYC, each verified to get you home on Metro-North or LIRR. Single-user for now; group features are out of scope until phase 2.
 - **Primary user & core workflow:** [See the living PRD in `docs/index.html`]
-- **Tech stack:** Python 3 standard library only (`http.server`), one vanilla HTML/JS page (Leaflet map from unpkg with SRI), stateless (nothing is stored). One LLM call (OpenRouter, `app/llm.py`) suggests places (one more only if none pass the checks); `app/places.py` checks each one on Wikipedia / OpenStreetMap and fetches Wikimedia Commons photos and the official website; `app/transit.py` reads the official MTA GTFS timetables (downloaded at startup and daily) and `app/agent.py` verifies the trip home. Every train time comes from the timetable, never from the AI.
+- **Tech stack:** Python 3 standard library only (`http.server`), one vanilla HTML/JS page (Leaflet map from unpkg with SRI), no database (nothing on disk; AI replies are cached in memory for the day, keyed by a hash of the words). One LLM call (OpenRouter, `app/llm.py`) suggests places (one more only if none pass the checks); `app/places.py` checks each one on Wikipedia / OpenStreetMap and fetches Wikimedia Commons photos and the official website; `app/transit.py` reads the official MTA GTFS timetables (downloaded at startup and daily) and `app/agent.py` verifies the trip home. Every train time comes from the timetable, never from the AI.
 
 ## 2. Commands
 - **Install dependencies:** none (needs Python 3.9+)
@@ -18,7 +18,7 @@
 ## Project Structure
 ```
 app/
-  server.py            HTTP server + JSON API (/api/stations, /api/search); stateless; loads MTA timetables in the background
+  server.py            HTTP server + JSON API (/api/stations, /api/search); no database; loads MTA timetables in the background
   agent.py             The agent: AI ideas -> verified places -> trains there and back -> latest time to leave -> day timeline
   llm.py               One OpenRouter call: keywords -> up to 8 candidate places; validates the model's JSON
   places.py            Wikipedia / Wikidata / OpenStreetMap / Wikimedia Commons lookups; official-website check

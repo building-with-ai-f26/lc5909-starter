@@ -51,6 +51,6 @@ python3 app/server.py                 # then open http://localhost:8000
 python3 -m unittest discover tests    # tests (no network)
 ```
 
-Demo flow: type what you want → pick your starting station (or **Near me**) → **Plan my day** → 2-3 cards with photos and the latest time to leave → open one for the map, the day timeline, trains home, and official links. Train times come from the official MTA GTFS timetables (scheduled, not live). Nothing is stored.
+Demo flow: type what you want → pick your starting station (or **Near me**) → **Plan my trip** → 2-3 cards with photos and the latest time to leave → open one for the map, the day timeline, trains home, and official links. Train times come from the official MTA GTFS timetables (scheduled, not live). Nothing is stored.
 
 If your app needs API keys, use a local environment file such as `.env`. Keep private keys out of source code, browser code, screenshots, and commits. The template ignores `.env`; `.env.example` contains placeholders only.
