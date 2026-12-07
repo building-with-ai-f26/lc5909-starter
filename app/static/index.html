@@ -327,6 +327,7 @@ function card(x, i) {
         <span class="tag">${esc(p.railroad)} · ${esc(p.station.name)}</span>
         <span class="tag">${ICON[p.access.mode]} ${p.access.minutes} min from station</span>
         ${wxTag(p)}
+        ${p.hours && p.hours.status === "open" ? `<span class="tag">🕘 Open ${esc(p.hours.text)}</span>` : `<span class="tag warn" title="No opening hours found on OpenStreetMap">🕘 Hours not verified</span>`}
         ${p.cost ? `<span class="tag" title="Estimate for one adult, off-peak">≈ $${p.cost.total} round trip (est.)</span>` : ""}
         ${(p.alerts || []).some((a) => a.severity === "warn") ? `<span class="tag warn">⚠ MTA alert</span>` : ""}
         ${p.nights ? `<span class="tag">🛏 1 night${p.auto_overnight ? " (too far for a day)" : ""}</span>` : ""}
@@ -365,7 +366,7 @@ function openPlan(i) {
         ${p.start_note ? `<p class="note">${esc(p.start_note)}</p>` : ""}
         ${p.access.mode === "taxi" ? `<p class="note">🚕 ${p.access.km} km from the station: book a local taxi for the way back in advance; there may be none waiting.</p>` : ""}
         ${x.seasonal_note ? `<p class="note">⚠ ${esc(x.seasonal_note)} <span class="tag ai">AI note</span></p>` : ""}
-        <p class="note">Opening hours: check the official website before you go.</p>
+        ${hoursBox(p)}
         ${p.nights ? stayBox(x) : ""}
       </div>
       <div><div id="map"></div><p class="muted">Map © OpenStreetMap contributors</p></div>
@@ -620,6 +621,15 @@ function sunsetOn(p, day) {
 
 // ---- Weather: real Open-Meteo forecast. Tap the panel to switch °F/°C; tabs switch days on 1-night trips.
 const temp = (c) => c == null ? "–" : UNIT === "F" ? Math.round(c * 9 / 5 + 32) : c;
+
+function hoursBox(p) {
+  const h = p.hours || { status: "unknown" };
+  if (h.status === "unknown") {
+    return `<p class="note warn">🕘 <b>Opening hours not verified.</b> ${h.raw ? `OpenStreetMap lists “${esc(h.raw)}”, which TrailTrain can’t read. ` : "OpenStreetMap has no hours for this place. "}Check the official website before you go.</p>`;
+  }
+  const days = (h.days || []).map((d, k) => `${p.nights ? `Day ${k + 1}: ` : ""}${d.status === "open" ? "open " + esc(d.text) : "closed"}`).join(" · ");
+  return `<p class="note">🕘 <b>${days}</b> on your ${p.nights ? "dates" : "date"} <span class="muted">(OpenStreetMap: “${esc(h.raw)}”, <a href="${safeHref(h.osm_url)}" target="_blank" rel="noopener">source</a>). Hours can change; check the official website.</span></p>`;
+}
 
 function costBox(p) {
   const c = p.cost;

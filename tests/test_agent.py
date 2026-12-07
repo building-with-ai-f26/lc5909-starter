@@ -82,7 +82,8 @@ class StubbedWeb(unittest.TestCase):
     def setUp(self):
         self.t = make_transit()
         self._saved = {k: getattr(agent.places, k) for k in
-                       ("wikipedia", "wikidata_websites", "nominatim", "commons_photos", "website_loads", "weather")}
+                       ("wikipedia", "wikidata_websites", "nominatim", "commons_photos", "website_loads", "weather",
+                        "hours_lookup")}
         agent.places.wikipedia = lambda titles: {
             "Washburn Trail": dict(COLD_SPRING_TRAIL, title="Washburn Trail", summary="A trail.", wiki_url="https://en.wikipedia.org/wiki/x",
                                    wikidata="Q1", lead_file=None, infobox_website=None),
@@ -95,6 +96,7 @@ class StubbedWeb(unittest.TestCase):
         agent.places.website_loads = lambda url: True
         self._saved_alerts = agent.alerts.fetch
         agent.alerts.fetch = lambda agency: []  # no network
+        agent.places.hours_lookup = lambda name, town, lat, lon: None  # no network
         agent.places.weather = lambda lat, lon, first, last: [
             dict(agent.places.describe_weather(71, -2, -8, 80), date=first.isoformat(), code=71, tmax_c=-2, tmin_c=-8,
                  rain_pct=80, sunrise="07:10", sunset="16:30")]
@@ -325,6 +327,67 @@ class PlanAlertsTest(StubbedWeb):
         x = self.run_search()["results"][0]
         self.assertEqual([a["header"] for a in x["plan"]["alerts"]], ["Buses replace trains"])
         self.assertIn("mta.info", x["plan"]["alerts_url"])
+
+
+class OpeningHoursTest(StubbedWeb):
+    """AI_REPLY's first two real places: Washburn Trail (key 0) and Beacon Riverfront (key 1); the trip is Wed Dec 9."""
+
+    def hours(self, text, length="day"):
+        agent.places.hours_lookup = lambda name, town, lat, lon: (
+            {"name": name, "opening_hours": text, "osm_url": "https://osm/x"} if name == "Washburn Trail" else None)
+        return self.run_search(length=length)
+
+    def test_closed_that_day_is_rejected(self):
+        r = self.hours("Sa,Su 09:00-17:00")
+        self.assertNotIn("Washburn Trail", [x["name"] for x in r["results"]])
+        reason = {x["name"]: x["reason"] for x in r["rejected"]}["Washburn Trail"]
+        self.assertIn("Closed on Wednesday Dec 9", reason)
+        self.assertIn("Sa,Su 09:00-17:00", reason)
+
+    def test_closing_before_arrival_is_rejected(self):
+        r = self.hours("Mo-Su 06:00-09:00")  # arrive ~09:30
+        self.assertIn("before you can get there", {x["name"]: x["reason"] for x in r["rejected"]}["Washburn Trail"])
+
+    def test_open_hours_are_shown(self):
+        x = self.hours("Mo-Su 09:00-17:00")["results"][0]
+        h = x["plan"]["hours"]
+        self.assertEqual((h["status"], h["text"], h["source"]), ("open", "09:00–17:00", "OpenStreetMap"))
+
+    def test_unknown_or_unreadable_hours_never_reject(self):
+        self.assertEqual(self.hours("by appointment")["results"][0]["plan"]["hours"]["status"], "unknown")
+        self.assertEqual(self.run_search()["results"][0]["plan"]["hours"]["status"], "unknown")
+
+    def test_overnight_needs_both_days_closed(self):
+        agent.places.hours_lookup = lambda name, town, lat, lon: (
+            {"name": name, "opening_hours": "Th 10:00-16:00", "osm_url": "u"} if name == "Beacon Riverfront" else None)
+        r = self.run_search(length="overnight")
+        beacon = next(x for x in r["results"] if x["name"] == "Beacon Riverfront")
+        self.assertEqual([d["status"] for d in beacon["plan"]["hours"]["days"]], ["closed", "open"])
+
+
+class HoursLookupTest(unittest.TestCase):
+    def setUp(self):
+        self._nom = agent.places.nominatim
+
+    def tearDown(self):
+        agent.places.nominatim = self._nom
+
+    def test_same_name_nearby_only(self):
+        hit = {"title": "Katonah Museum of Art", "lat": 41.2589, "lon": -73.6852, "osm_url": "https://osm/n/1",
+               "website": None, "opening_hours": "Tu-Sa 10:00-17:00"}
+        agent.places.nominatim = lambda name, town: hit
+        got = agent.places.hours_lookup("Katonah Museum of Art", "Katonah, NY", 41.2590, -73.6850)
+        self.assertEqual(got["opening_hours"], "Tu-Sa 10:00-17:00")
+        self.assertIsNone(agent.places.hours_lookup("Katonah Museum of Art", "X", 41.5, -73.9))   # too far
+        self.assertIsNone(agent.places.hours_lookup("Hudson River Museum", "Yonkers", 41.2589, -73.6852))  # other place
+        agent.places.nominatim = lambda name, town: dict(hit, opening_hours=None)
+        self.assertIsNone(agent.places.hours_lookup("Katonah Museum of Art", "Katonah, NY", 41.2590, -73.6850))
+
+    def test_names_match_loosely(self):
+        same = agent.places.same_place
+        self.assertTrue(same("Stone Barns", "Stone Barns Center for Food and Agriculture"))
+        self.assertTrue(same("Dia Beacon", "Dia:Beacon"))
+        self.assertFalse(same("Stone Barns", "McDonald's"))
 
 
 class ResolveTest(StubbedWeb):
