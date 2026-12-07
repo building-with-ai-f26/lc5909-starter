@@ -214,3 +214,59 @@ def website_loads(url):
             return r.status < 400
     except (urllib.error.URLError, socket.gaierror, TimeoutError, ValueError, OSError):
         return False
+
+
+# ---- Weather: Open-Meteo forecast (free, no key, CC BY 4.0). About 16 days ahead; later dates have no forecast.
+OPEN_METEO = "https://api.open-meteo.com/v1/forecast"
+WEATHER_SOURCE = "Open-Meteo forecast (CC BY 4.0)"
+
+# WMO weather code -> (label, mood, emoji). The mood picks the page's colors.
+WMO = [
+    ((0,), "Clear", "sunny", "☀️"), ((1, 2), "Partly cloudy", "sunny", "🌤️"), ((3,), "Overcast", "cloudy", "☁️"),
+    ((45, 48), "Fog", "fog", "🌫️"), ((51, 53, 55, 56, 57), "Drizzle", "rain", "🌦️"),
+    ((61, 63, 65, 66, 67, 80, 81, 82), "Rain", "rain", "🌧️"), ((71, 73, 75, 77, 85, 86), "Snow", "snow", "🌨️"),
+    ((95, 96, 99), "Thunderstorms", "storm", "⛈️"),
+]
+
+
+def describe_weather(code, tmax, tmin, rain):
+    """Label, mood, emoji and what to bring. Rules only, so it is easy to test."""
+    label, mood, emoji = next(((l, m, e) for codes, l, m, e in WMO if code in codes), ("Unknown", "cloudy", "🌡️"))
+    tips = []
+    if mood == "snow":
+        tips.append("Snow: boots with grip; trails and platforms may be icy.")
+    if mood == "storm":
+        tips.append("Thunderstorms: stay off exposed ridges and summits.")
+    if rain is not None and rain >= 50 or mood == "rain":
+        tips.append("Bring a rain jacket and waterproof shoes.")
+    if tmax is not None and tmax < 0:
+        tips.append("Freezing: warm layers, hat and gloves; watch for ice.")
+    elif tmax is not None and tmax < 10:
+        tips.append("Chilly: bring a warm jacket and layers.")
+    elif tmax is not None and tmax > 28:
+        tips.append("Hot: bring water and a sun hat.")
+    if not tips:
+        tips.append("Good weather for being outside. Dress in layers.")
+    return {"label": label, "mood": mood, "emoji": emoji, "tips": tips}
+
+
+def weather(lat, lon, first, last):
+    """Daily forecast for first..last (date objects), or [] if those dates are beyond the forecast."""
+    try:
+        d = get_json(OPEN_METEO, {
+            "latitude": f"{lat:.4f}", "longitude": f"{lon:.4f}", "timezone": "America/New_York",
+            "daily": "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset",
+            "start_date": first.isoformat(), "end_date": last.isoformat(),
+        })["daily"]
+    except urllib.error.HTTPError:  # 400 when the dates are past the forecast range
+        return []
+    days = []
+    for i, day in enumerate(d["time"]):
+        code, tmax, tmin = d["weather_code"][i], d["temperature_2m_max"][i], d["temperature_2m_min"][i]
+        rain = d["precipitation_probability_max"][i]
+        if code is None or tmax is None:
+            continue
+        days.append(dict(describe_weather(code, tmax, tmin, rain), date=day, code=code,
+                         tmax_c=round(tmax), tmin_c=round(tmin) if tmin is not None else None,
+                         rain_pct=rain, sunrise=(d["sunrise"][i] or "")[11:16], sunset=(d["sunset"][i] or "")[11:16]))
+    return days
