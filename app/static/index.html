@@ -17,9 +17,27 @@
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="" />
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
   <style>
-    :root { --bg:#f5f4ef; --card:#fff; --text:#1d2420; --muted:#5d6762; --border:#e2e0d8; --accent:#2f6b4f; --accent-soft:#e6f0ea; --warn:#a54d07; --warn-soft:#fff4e5; --ai:#6b4fa3; --ai-soft:#f1ecfa; }
+    :root { /* winter, cozy: snow cream, kitten peach, scarf ice blue, warm bark brown */
+      --bg:#f8f4ef; --card:#fffdfa; --text:#3b322e; --muted:#7a6c64; --border:#ecdfd3;
+      --accent:#9a5230; --accent-2:#e3a27a; --accent-soft:#fbeadc; --ice:#a9c4e8; --ice-soft:#e8f0fa; --ice-text:#35577f;
+      --warn:#9c4612; --warn-soft:#fff0e2; --ai:#5b6fa8; --ai-soft:#edf1fa; }
     * { box-sizing:border-box; }
-    body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; background:var(--bg); color:var(--text); line-height:1.5; }
+    body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; color:var(--text); line-height:1.5;
+      background:linear-gradient(180deg, var(--ice-soft) 0, #f3f1f2 380px, var(--bg) 760px) no-repeat, var(--bg); }
+    .hero-head { text-align:center; padding:8px 0 4px; }
+    .hero-head .sub { max-width:640px; margin:4px auto 6px; }
+    h2.sec-title { font-size:20px; margin:28px 0 4px; }
+    .pop { display:grid; grid-template-columns:repeat(auto-fill, minmax(220px, 1fr)); gap:14px; margin-top:10px; }
+    .popcard { text-align:left; background:var(--card); border:1px solid var(--border); border-radius:18px; overflow:hidden; padding:0; cursor:pointer; color:var(--text);
+      box-shadow:0 6px 18px rgba(166,92,55,.08); display:flex; flex-direction:column; font-size:14px; min-height:44px; transition:transform .15s, box-shadow .15s; }
+    .popcard:hover { transform:translateY(-2px); box-shadow:0 10px 24px rgba(166,92,55,.14); }
+    .popcard img, .popcard .noimg { width:100%; height:150px; object-fit:cover; display:block; background:var(--ice-soft); }
+    .popcard .noimg { display:flex; align-items:center; justify-content:center; font-size:40px; }
+    .popcard .pb { padding:10px 14px 14px; display:flex; flex-direction:column; gap:4px; }
+    .popcard .about { color:var(--muted); font-size:13px; display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; }
+    .popcard .stat { font-size:13px; color:var(--ice-text); font-weight:600; }
+    .badge { display:inline-block; font-size:11px; font-weight:700; letter-spacing:.03em; color:var(--ice-text); background:var(--ice-soft); border-radius:999px; padding:1px 8px; }
+    .from { font-size:13px; color:var(--muted); }
     .wrap { max-width:980px; margin:0 auto; padding:28px 16px 80px; }
     h1 { margin:0; font-size:30px; letter-spacing:-0.5px; }
     h2 { font-size:20px; margin:0 0 8px; }
@@ -33,7 +51,7 @@
     button:disabled { opacity:.6; cursor:wait; }
     input, select, textarea { font:inherit; padding:10px 12px; border:1px solid var(--border); border-radius:10px; background:#fff; min-height:44px; }
 
-    .search { background:var(--card); border:1px solid var(--border); border-radius:16px; padding:16px; box-shadow:0 2px 10px rgba(0,0,0,.04); }
+    .search { background:var(--card); border:1px solid var(--border); border-radius:22px; padding:18px; box-shadow:0 10px 30px rgba(53,87,127,.10); }
     .search textarea { width:100%; border:0; font-size:18px; resize:none; outline:none; padding:4px; }
     .search .bar { display:flex; flex-wrap:wrap; gap:8px; align-items:center; border-top:1px solid var(--border); padding-top:12px; margin-top:8px; }
     .search .bar select { flex:1 1 200px; }
@@ -47,9 +65,9 @@
     .status { margin:18px 0 6px; }
     .note { background:var(--warn-soft); border-radius:10px; padding:8px 12px; margin:6px 0; font-size:14px; }
     .cards { display:grid; grid-template-columns:repeat(auto-fit,minmax(260px,1fr)); gap:16px; margin-top:12px; }
-    .card { background:var(--card); border:1px solid var(--border); border-radius:16px; overflow:hidden; display:flex; flex-direction:column; cursor:pointer; transition:transform .1s, box-shadow .1s; }
-    .card:hover { transform:translateY(-2px); box-shadow:0 6px 20px rgba(0,0,0,.08); }
-    .card img, .card .noimg { width:100%; height:180px; object-fit:cover; background:#dfe7e1; display:block; }
+    .card { background:var(--card); border:1px solid var(--border); border-radius:18px; box-shadow:0 6px 18px rgba(166,92,55,.08); overflow:hidden; display:flex; flex-direction:column; cursor:pointer; transition:transform .1s, box-shadow .1s; }
+    .card:hover { transform:translateY(-2px); box-shadow:0 10px 24px rgba(166,92,55,.14); }
+    .card img, .card .noimg { width:100%; height:180px; object-fit:cover; background:var(--ice-soft); display:block; }
     .card .noimg { display:flex; align-items:center; justify-content:center; font-size:40px; }
     .card .body { padding:14px; flex:1; display:flex; flex-direction:column; gap:6px; }
     .card .name { font-weight:700; font-size:17px; }
@@ -75,7 +93,7 @@
     p.howto { background:#fff; border:1px solid var(--border); border-radius:12px; padding:10px 14px; line-height:1.6; }
     .themes { display:grid; grid-template-columns:repeat(auto-fill, minmax(150px, 1fr)); gap:8px; margin-top:6px; }
     .theme { display:flex; flex-direction:column; align-items:flex-start; gap:2px; text-align:left; background:#fff; border:1px solid var(--border); border-radius:12px; padding:10px 12px; cursor:pointer; color:var(--text); font-size:14px; min-height:44px; }
-    .theme:hover { border-color:var(--accent); }
+    .theme:hover { border-color:var(--ice); background:var(--ice-soft); }
     .theme .ti { font-size:22px; line-height:1.2; }
     .theme .muted { font-size:12px; }
     .search .bar label.latest { display:flex; align-items:center; gap:6px; font-size:13px; color:var(--muted); white-space:nowrap; }
@@ -89,9 +107,9 @@
     .gallery figcaption a { color:#fff; }
     .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:18px; }
     #map { height:320px; border-radius:12px; border:1px solid var(--border); }
-    .bigclock { background:var(--accent); color:#fff; border-radius:14px; padding:14px 16px; }
+    .bigclock { background:linear-gradient(135deg, #a65c37, #86432a); color:#fff; border-radius:18px; padding:16px 18px; box-shadow:0 8px 22px rgba(166,92,55,.22); }
     .bigclock .t { font-size:34px; font-weight:800; line-height:1.1; }
-    .bigclock .muted { color:#d6e8de; }
+    .bigclock .muted { color:#ffffff; opacity:.95; }
     .timeline { list-style:none; padding:0; margin:0; border-left:3px solid var(--border); }
     .timeline li { position:relative; padding:8px 0 10px 18px; }
     .timeline li::before { content:""; position:absolute; left:-8px; top:14px; width:13px; height:13px; border-radius:50%; background:#fff; border:3px solid var(--accent); }
@@ -150,15 +168,17 @@
 </head>
 <body>
 <div class="wrap">
-  <h1>🚆 TrailTrain</h1>
-  <p class="sub">Car-free day trips and one-night getaways from NYC. Every idea is checked against the MTA timetable, so you know you can get home.</p>
-  <p class="muted" style="margin:-12px 0 16px;">Heads-up: this app uses PostHog analytics and session replay, so your clicks and scrolling are recorded to help improve TrailTrain. Text you type is masked.</p>
+  <header class="hero-head">
+    <h1>🚆 TrailTrain</h1>
+    <p class="sub">Car-free day trips and one-night getaways from NYC. Every idea is checked against the MTA timetable, so you know you can get home.</p>
+    <p class="muted" style="margin:0 0 16px;">Heads-up: this app uses PostHog analytics and session replay, so your clicks and scrolling are recorded to help improve TrailTrain. Text you type is masked.</p>
+  </header>
 
   <div class="search">
     <textarea id="q" rows="2" maxlength="500" placeholder="What kind of trip? e.g. This Wednesday, a farm where I can feed animals"></textarea>
     <div class="bar">
-      <select id="origin" aria-label="Starting station"><option>Loading stations…</option></select>
-      <button class="ghost" id="locate" type="button" title="Pick the station nearest to you">📍 Near me</button>
+      <select id="origin" class="hidden" aria-label="Starting station"><option>Loading stations…</option></select>
+      <button class="ghost" id="locate" type="button" title="Start from the station nearest to you">📍 Near me</button>
       <select id="length" aria-label="Trip length" title="Any: follows your words, and adds a night if a day is too short">
         <option value="any">Any length</option><option value="day">Day trip</option><option value="overnight">1 night</option>
       </select>
@@ -167,10 +187,23 @@
       <input id="date" type="date" aria-label="Date (optional)" title="Date (optional: you can also just say it)" />
       <button class="go" id="go" type="button">Plan my trip</button>
     </div>
-    <div class="muted" style="font-size:13px;margin-top:12px">Not sure? Browse a theme:</div>
+    <p class="from" id="fromLabel" style="margin:8px 0 0">From Grand Central</p>
+    <p class="muted" id="loc-msg" style="margin:4px 0 0"></p>
+  </div>
+
+  <section id="popularSec">
+    <h2 class="sec-title">❄️ Where people went recently</h2>
+    <p class="muted" id="popNote" style="margin:0">Loading…</p>
+    <div class="pop" id="popular"></div>
+  </section>
+
+  <section>
+    <h2 class="sec-title">Not sure? Browse a theme</h2>
     <div class="themes" id="themes"></div>
-    <p class="muted" id="loc-msg" style="margin:8px 0 0"></p>
-    <p id="accuracy" class="muted hidden" style="font-size:13px;margin:10px 0 0"></p>
+  </section>
+
+  <div class="search" style="margin-top:24px">
+    <p id="accuracy" class="muted hidden" style="font-size:13px;margin:0"></p>
     <div id="tripsBox" class="hidden" style="margin-top:10px"><div class="muted" style="font-size:13px">Your trips</div><div id="trips"></div></div>
     <div id="memory" class="hidden" style="margin-top:10px">
       <div class="muted" style="font-size:13px">Your recent searches</div>
@@ -210,7 +243,7 @@ async function loadStations(tries = 0) {
         .map((s) => `<option value="${esc(s.id)}">${esc(s.name)}</option>`).join("") + "</optgroup>").join("");
     const gc = STATIONS.find((s) => s.agency === "MNR" && s.name === "Grand Central");
     $("origin").value = gc ? gc.id : STATIONS[0].id;
-    applyPrefs();
+    applyPrefs(); showOrigin();
   } catch (e) {
     if (tries < 20) setTimeout(() => loadStations(tries + 1), 3000);
     $("origin").innerHTML = "<option>Loading MTA timetable…</option>";
@@ -229,7 +262,7 @@ $("locate").onclick = () => {
     const { latitude: la, longitude: lo } = pos.coords;
     const best = STATIONS.map((s) => ({ s, d: km(la, lo, s.lat, s.lon) })).sort((a, b) => a.d - b.d)[0];
     if (!best) return;
-    $("origin").value = best.s.id;
+    $("origin").value = best.s.id; showOrigin();
     $("loc-msg").textContent = `Starting from ${best.s.name} (${best.d.toFixed(1)} km from you).` + (best.d > 15 ? " You seem to be outside NYC, so this is the closest NYC station." : "");
     track("used_location", { km: Math.round(best.d) });
     savePrefs();
@@ -373,7 +406,7 @@ function renderResults(r) {
        <p class="muted">${r.retried ? "I checked the AI's ideas, then asked it for different places, but" : "I checked the AI's ideas, but"} none can be reached by train and back that day. I won't show a trip I can't verify; the reasons are below.</p>
        <div class="fixes">
          <button class="chip" type="button" id="fixDay">Try the next day</button>
-         <button class="chip" type="button" id="fixStation">Start from another station</button>
+         <button class="chip" type="button" id="fixStation">Start from the station near me</button>
          <button class="chip" type="button" id="fixWords">Change my words</button>
          ${r.length !== "overnight" ? `<button class="chip" type="button" id="fixNight">Try 1 night</button>` : ""}
        </div>`;
@@ -399,7 +432,7 @@ function renderResults(r) {
       const d = new Date(r.date + "T12:00:00"); d.setDate(d.getDate() + 1);
       $("date").value = d.toISOString().slice(0, 10); track("used_fix", { fix: "next_day", retried: r.retried }); $("go").click();
     };
-    $("fixStation").onclick = () => { track("used_fix", { fix: "station", retried: r.retried }); $("origin").scrollIntoView({ block: "center" }); $("origin").focus(); };
+    $("fixStation").onclick = () => { track("used_fix", { fix: "station", retried: r.retried }); $("locate").scrollIntoView({ block: "center" }); $("locate").focus(); };
     if ($("fixNight")) $("fixNight").onclick = () => { $("length").value = "overnight"; track("used_fix", { fix: "overnight", retried: r.retried }); $("go").click(); };
     $("fixWords").onclick = () => { track("used_fix", { fix: "words", retried: r.retried }); $("q").focus(); $("q").select(); };
   }
@@ -664,7 +697,7 @@ function buildOfflineHtml(x, p, r, now) {
   const link = (u, t) => u ? `<li><a href="${safeHref(u)}">${esc(t)}</a> <small>${esc(u)}</small></li>` : "";
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(x.name)} · TrailTrain</title><style>body{font:16px/1.5 system-ui,sans-serif;max-width:680px;margin:20px auto;padding:0 16px;color:#1f2a24}
-.clock{background:#2f6b4f;color:#fff;border-radius:12px;padding:12px 14px}.clock b{font-size:30px}ol{padding-left:20px}li.d{list-style:none;font-weight:800;margin-top:10px;color:#2f6b4f}small{color:#667}</style></head><body>
+.clock{background:#a65c37;color:#fff;border-radius:12px;padding:12px 14px}.clock b{font-size:30px}ol{padding-left:20px}li.d{list-style:none;font-weight:800;margin-top:10px;color:#a65c37}small{color:#667}</style></head><body>
 <h1>${esc(x.name)}</h1><p>${esc(x.town)} · ${esc(p.date)}${p.nights ? " to " + esc(p.return_date) + " (1 night)" : ""} · from ${esc(p.start.name)}</p>
 <div class="clock">Leave by <b>${hhmm(r.train.dep_min - p.access.minutes - p.buffer_min)}</b>${p.nights ? " on " + esc(p.return_label) : ""} for the ${esc(r.train.dep)} train from ${esc(p.station.name)}.<br>Backup: the last train at ${esc(p.last_two[p.last_two.length - 1].dep)}.</div>
 <h2>Your plan</h2><ol>${steps}</ol>
@@ -858,7 +891,7 @@ function drawMap(p, pl, name) {
   const st = [p.station.lat, p.station.lon], pt = [pl.lat, pl.lon];
   L.marker(st).addTo(map).bindPopup(`🚆 ${esc(p.station.name)} station`);
   L.marker(pt).addTo(map).bindPopup(esc(name)).openPopup();
-  L.polyline([st, pt], { color: p.access.mode === "walk" ? "#2f6b4f" : "#a54d07", dashArray: "6 6" }).addTo(map);
+  L.polyline([st, pt], { color: p.access.mode === "walk" ? "#35577f" : "#a65c37", dashArray: "6 6" }).addTo(map);
   map.fitBounds([st, pt], { padding: [40, 40], maxZoom: 15 });
 }
 
@@ -879,6 +912,7 @@ async function loadMemory() {
 function applyPrefs() {
   const pr = MEM.prefs;
   if (pr.origin && STATIONS.some((s) => s.id === pr.origin)) $("origin").value = pr.origin;
+  showOrigin();
   if (pr.length) $("length").value = pr.length;
   if (pr.unit) UNIT = pr.unit;
 }
@@ -900,6 +934,7 @@ function renderRecent(list) {
     $("q").value = x.text;
     if (x.origin && STATIONS.some((s) => s.id === x.origin)) $("origin").value = x.origin;
     if (x.length) $("length").value = x.length;
+    showOrigin();
     runSearch(false);
   });
 }
@@ -920,6 +955,7 @@ const QUESTIONS = [
   { key: "open", q: "Was the place open as shown?", opts: [["open", "Yes"], ["closed", "It was closed"], ["different_hours", "Different hours"], ["not_checked", "Didn't notice"]] },
   { key: "leave_by", q: "Was the “leave by” time right?", opts: [["too_early", "Too early"], ["right", "About right"], ["too_tight", "Too tight"]] },
   { key: "cost", q: "Was the cost estimate close?", opts: [["close", "Close"], ["higher", "It cost more"], ["lower", "It cost less"], ["not_sure", "Not sure"]] },
+  { key: "stay", q: "How long did you stay there?", opts: [["under_1h", "Under 1 hour"], ["1_2h", "1–2 hours"], ["2_4h", "2–4 hours"], ["4h_plus", "4+ hours"]] },
   { key: "match", q: "Did the place match what you wanted?", stars: true },
   { key: "overall", q: "Overall, how was the trip with TrailTrain?", stars: true },
 ];
@@ -930,7 +966,8 @@ async function saveTrip(x, p) {
   const r = retime(p, EDIT.acts);
   const plan = { place_name: x.name, town: x.town, trip_date: p.date, station: p.station.name, train_out: p.outbound.dep,
     leave_by: p.latest_leave, train_home: r.train.dep, hours: (p.hours && p.hours.text) || "not verified",
-    cost_total: p.cost ? p.cost.total : 0, nights: p.nights };
+    cost_total: p.cost ? p.cost.total : 0, nights: p.nights, visit_minutes: x.visit_minutes,
+    about: x.why || "", photo: x.place.photos[0] ? x.place.photos[0].url : null, lat: x.place.lat, lon: x.place.lon };
   $("going").disabled = true;
   try {
     const res = await api("/api/my-trips", { plan });
@@ -970,7 +1007,7 @@ function openReview(t) {
   $("revBack").onclick = () => { $("review").classList.add("hidden"); };
   $("revSend").onclick = async () => {
     if (QUESTIONS.some((q) => ans[q.key] === undefined)) { $("revMsg").textContent = "Please answer every question."; return; }
-    const review = { answers: { trains: ans.trains, open: ans.open, leave_by: ans.leave_by, cost: ans.cost },
+    const review = { answers: { trains: ans.trains, open: ans.open, leave_by: ans.leave_by, cost: ans.cost, stay: ans.stay },
       match: ans.match, overall: ans.overall, text: $("revText").value, public: $("revPublic").checked };
     $("revSend").disabled = true;
     try {
@@ -1016,9 +1053,41 @@ async function loadAccuracy() {
   } catch (e) {}
 }
 
+function showOrigin() {
+  const o = $("origin").selectedOptions && $("origin").selectedOptions[0];
+  $("fromLabel").innerHTML = `From <b>${esc(o ? o.textContent : "Grand Central")}</b>${o && o.textContent !== "Grand Central" ? "" : " · tap 📍 Near me to start closer to you"}`;
+}
+
+// ---- "Where people went recently": places from everyone's saved trips (anonymous counts only).
+// Until there are enough, demo cards with real Wikipedia photos and descriptions, labeled "Demo".
+const hours = (m) => m >= 90 ? `${Math.round(m / 30) / 2} h` : `${m} min`;
+
+async function loadPopular() {
+  try {
+    const d = await api("/api/popular");
+    $("popNote").innerHTML = d.demo
+      ? `<span class="badge">DEMO</span> Real trips will appear here as people use TrailTrain. Tap a card to plan it.`
+      : "From trips TrailTrain users saved recently (anonymous). Tap a card to plan it.";
+    $("popular").innerHTML = d.places.map((p, i) => `<button class="popcard" type="button" data-pop="${i}">
+      ${p.photo ? `<img src="${safeHref(p.photo)}" alt="${esc(p.name)}" loading="lazy" />` : `<div class="noimg">🌲</div>`}
+      <div class="pb"><b>${esc(p.name)}</b>${p.town ? `<span class="muted">${esc(p.town)}</span>` : ""}
+        ${p.about ? `<span class="about">${esc(p.about)}</span>` : ""}
+        <span class="stat">${p.travelers ? `👥 ${p.travelers} traveler${p.travelers > 1 ? "s" : ""}` : `<span class="badge">DEMO</span>`}
+          ${p.stay_minutes ? ` · ⏱ ${p.stay_source === "reviews" ? "stayed" : p.stay_source === "planned" ? "planned" : "typical visit"} ~${hours(p.stay_minutes)}` : ""}</span></div></button>`).join("");
+    $("popular").querySelectorAll("[data-pop]").forEach((b) => b.onclick = () => {
+      if (SEARCH) return;
+      const p = d.places[+b.dataset.pop];
+      $("q").value = `A day at ${p.name}`;
+      runSearch(false);
+      $("status").scrollIntoView({ behavior: "smooth" });
+    });
+  } catch (e) { $("popularSec").classList.add("hidden"); }
+}
+
 loadStations();
 loadMemory();
 loadAccuracy();
+loadPopular();
 </script>
 </body>
 </html>

@@ -18,7 +18,7 @@
 ## Project Structure
 ```
 app/
-  server.py            HTTP server + JSON API (/api/stations, /api/search, /api/me, /api/prefs, /api/forget, /api/my-trips, /api/reviews, /api/stats); loads MTA timetables in the background
+  server.py            HTTP server + JSON API (/api/stations, /api/search, /api/me, /api/prefs, /api/forget, /api/my-trips, /api/reviews, /api/stats, /api/popular); loads MTA timetables in the background
   agent.py             The agent: AI ideas -> verified places -> trains there and back -> latest time to leave -> day timeline
   hours.py             Reads OpenStreetMap opening_hours: open or closed on a date (unknown formats are never guessed)
   alerts.py            MTA service alerts (GTFS-realtime JSON, no key): matched to a plan's trains, lines, stations and day

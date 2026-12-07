@@ -147,3 +147,60 @@ class EndpointTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PopularTest(unittest.TestCase):
+    """Home page: 'Where people went recently' and its demo fallback."""
+
+    def setUp(self):
+        self._req = memory.request
+
+    def tearDown(self):
+        memory.request = self._req
+
+    def test_trip_extras_are_checked(self):
+        t = memory.clean_trip(dict(PLAN, photo="https://thumb.wikimedia.org/a.jpg", lat=41.1, lon=-73.8, visit_minutes=5000,
+                                   about="A farm."))
+        self.assertEqual((t["photo"], t["lat"], t["visit_minutes"], t["about"]), ("https://thumb.wikimedia.org/a.jpg", 41.1, 720, "A farm."))
+        bad = memory.clean_trip(dict(PLAN, photo="https://evil.example/x.jpg", lat=10.0, lon=-73.8))
+        self.assertNotIn("photo", bad)
+        self.assertNotIn("lat", bad)  # not near New York
+
+    def test_stay_answer_is_optional_but_checked(self):
+        self.assertEqual(memory.clean_review(dict(GOOD, answers=dict(GOOD["answers"], stay="2_4h")))["answers"]["stay"], "2_4h")
+        self.assertIsNone(memory.clean_review(dict(GOOD, answers=dict(GOOD["answers"], stay="forever"))))
+        self.assertNotIn("stay", memory.clean_review(GOOD)["answers"])
+
+    def test_popular_groups_by_place_and_prefers_reviewed_stays(self):
+        memory.request = lambda *a, **kw: [
+            {"place_key": "stone barns", "place_name": "Stone Barns", "created_at": "3", "tt_reviews": [{"answers": {"stay": "2_4h"}}],
+             "plan": {"visit_minutes": 120, "photo": "https://upload.wikimedia.org/s.jpg", "about": "A farm.", "town": "X"}},
+            {"place_key": "stone barns", "place_name": "Stone Barns", "created_at": "2", "tt_reviews": [{"answers": {"stay": "4h_plus"}}], "plan": {}},
+            {"place_key": "dia beacon", "place_name": "Dia Beacon", "created_at": "1", "tt_reviews": [], "plan": {"visit_minutes": 150}},
+        ]
+        got = memory.popular()
+        self.assertEqual([p["name"] for p in got], ["Stone Barns", "Dia Beacon"])  # most travelers first
+        sb, dia = got
+        self.assertEqual((sb["travelers"], sb["stay_minutes"], sb["stay_source"]), (2, 240, "reviews"))
+        self.assertEqual((dia["stay_minutes"], dia["stay_source"]), (150, "planned"))
+        self.assertEqual(sb["photo"], "https://upload.wikimedia.org/s.jpg")
+        self.assertFalse({"user_id", "id"} & set(sb))
+
+    def test_first_sentence(self):
+        self.assertEqual(server.first_sentence("Jones Beach is a park in the U.S. state of New York. More."),
+                         "Jones Beach is a park in the U.S. state of New York.")
+
+
+class PopularEndpointTest(EndpointTest):
+    def test_demo_until_enough_real_places(self):
+        saved_demo, saved_pop = server.demo_places, memory.popular
+        server.demo_places = lambda: [{"name": "Demo farm", "demo": True}]  # no network in tests
+        try:
+            memory.popular = lambda: [{"name": "A"}, {"name": "B"}]
+            self.assertEqual(call(self.base, "/api/popular")[1], {"places": [{"name": "Demo farm", "demo": True}], "demo": True})
+            memory.popular = lambda: [{"name": "A"}, {"name": "B"}, {"name": "C"}]
+            self.assertEqual(call(self.base, "/api/popular")[1]["demo"], False)
+        finally:
+            server.demo_places, memory.popular = saved_demo, saved_pop
+
+    test_save_trip_then_review = test_bad_input_and_no_cookie = test_public_reviews_and_stats = None

@@ -8,6 +8,7 @@ finishes, /api/search answers 503 "loading".
 
 import json
 import os
+import re
 import uuid
 from http.cookies import SimpleCookie
 import socket
@@ -22,6 +23,7 @@ from urllib.parse import parse_qs, urlparse
 import agent
 import llm
 import memory
+import places as places_mod
 import transit
 
 HERE = Path(__file__).parent
@@ -105,6 +107,56 @@ def client_gone(sock):
             sock.setblocking(True)
         except OSError:
             pass
+
+
+# Demo cards for the home page until at least POPULAR_MIN_REAL places have real trips. The names are ours;
+# the photo and description are real (Wikipedia / Wikimedia Commons), fetched once a day. "Typical visit" is
+# TrailTrain's own planning guess, and the page labels these cards "Demo".
+POPULAR_MIN_REAL = 3
+DEMO_PLACES = [("Stone Barns Center for Food & Agriculture", "Pocantico Hills, NY", 180),
+               ("Storm King Art Center", "New Windsor, NY", 240),
+               ("Cold Spring, New York", "Cold Spring, NY", 210),
+               ("Dia Beacon", "Beacon, NY", 180),
+               ("Wave Hill", "Bronx, NY", 120),
+               ("Jones Beach State Park", "Wantagh, NY", 180)]
+_demo = {"at": 0, "places": []}
+_demo_lock = threading.Lock()
+
+
+def first_sentence(text):
+    """First sentence, not cut at abbreviations like "U.S." or initials."""
+    if not text:
+        return None
+    m = re.search(r"(?<![A-Z])(?<!\b[A-Z][a-z])\.\s", text)
+    return text[:m.start() + 1] if m else text
+
+
+def demo_places():
+    with _demo_lock:
+        if _demo["places"] and time.time() - _demo["at"] < 24 * 3600:
+            return _demo["places"]
+    out = []
+    try:
+        wiki = places_mod.wikipedia([t for t, _, _ in DEMO_PLACES])
+    except Exception:
+        wiki = {}
+    for title, town, minutes in DEMO_PLACES:
+        w = wiki.get(title)
+        photo = None
+        if w:
+            try:
+                ph = places_mod.commons_photos(w["lat"], w["lon"], w["lead_file"], limit=1)
+                photo = ph[0]["url"] if ph else None
+            except Exception:
+                photo = None
+        about = (w or {}).get("summary") or ""
+        about = first_sentence(about)
+        out.append({"name": (w or {}).get("title") or title, "town": town, "about": about[:200] if about else None,
+                    "photo": photo, "travelers": None, "stay_minutes": minutes, "stay_source": "typical", "demo": True})
+    with _demo_lock:
+        if any(p["photo"] for p in out):  # only cache a good result
+            _demo.update(at=time.time(), places=out)
+    return out
 
 
 def remember_search(uid, text, origin, length, trip_date):
@@ -232,6 +284,16 @@ class Handler(BaseHTTPRequestHandler):
             except memory.StoreError:
                 return self._send(200, {"reviews": [], "stats": {"reviews": 0}})
             return self._send(200, {"reviews": rows[:5], "stats": memory.stats(rows)})
+        if parts == ["api", "popular"]:  # "where people went recently" on the home page
+            real = []
+            if memory.configured():
+                try:
+                    real = memory.popular()
+                except memory.StoreError:
+                    real = []
+            if len(real) >= POPULAR_MIN_REAL:
+                return self._send(200, {"places": real, "demo": False})
+            return self._send(200, {"places": demo_places(), "demo": True})
         if parts == ["api", "stats"]:  # accuracy of TrailTrain across all reviews (public or not, no text)
             if not memory.configured():
                 return self._send(200, {"reviews": 0})
@@ -349,5 +411,6 @@ class Handler(BaseHTTPRequestHandler):
 
 if __name__ == "__main__":
     threading.Thread(target=load_loop, daemon=True).start()
+    threading.Thread(target=demo_places, daemon=True).start()  # warm the home page's demo cards
     print(f"TrailTrain running at http://localhost:{PORT}")
     ThreadingHTTPServer((HOST, PORT), Handler).serve_forever()
