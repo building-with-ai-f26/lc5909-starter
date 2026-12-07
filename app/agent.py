@@ -310,16 +310,24 @@ def check(cands, transit, day, origin_id, earliest, source, room, nights=0, auto
 LENGTHS = ("any", "day", "overnight")
 
 
-def search(text, origin_id, transit, now=None, day=None, suggest=None, may_retry=lambda: True, length="any"):
+SHOWN = "Already shown; the user asked for different places."
+
+
+def search(text, origin_id, transit, now=None, day=None, suggest=None, may_retry=lambda: True, length="any",
+           exclude=()):
     """Run the whole agent. Returns {"results": [...], "rejected": [...], ...}.
 
     length: "day" or "overnight" forces the trip length; "any" follows the words (AI "nights") and lets a
     day trip that is too short become overnight. may_retry() is asked before the second AI call.
+    exclude: place names already shown ("Show different places"); the AI is asked for others.
     """
     now = now or now_ny()
     today = now.date()
     suggest = suggest or llm.suggest_places
-    s = suggest(text, today)
+    shown = [{"name": n, "reason": SHOWN} for n in exclude]
+    s = suggest(text, today, avoid=shown) if shown else suggest(text, today)
+    excluded = {n.lower() for n in exclude}
+    s["candidates"] = [c for c in s["candidates"] if c["name"].lower() not in excluded]
     notes = list(s["notes"])
     if day is None:
         if s["date"]:
@@ -334,11 +342,14 @@ def search(text, origin_id, transit, now=None, day=None, suggest=None, may_retry
     origin = transit.stop(origin_id)
     base = {"date": day.isoformat(), "date_label": day.strftime("%A, %b %-d"), "theme": s["theme"],
             "earliest_departure": earliest, "origin": origin["name"] if origin else None,
-            "follow_up": s["follow_up"], "notes": notes, "results": [], "rejected": [], "retried": False}
+            "follow_up": s["follow_up"], "notes": notes, "results": [], "rejected": [], "retried": False,
+            "more": bool(exclude)}
     nights = {"day": 0, "overnight": 1}.get(length, s.get("nights", 0))
     auto = length == "any" and nights == 0
     base["nights"], base["length"] = nights, length if length in LENGTHS else "any"
     if not s["candidates"]:
+        if exclude:
+            notes.append("The AI has no new ideas for these words. Try different words.")
         return base
     if not any(f.covers(day) for f in transit.feeds.values()):
         base["notes"].append("The MTA timetable does not cover that date yet.")
@@ -351,10 +362,10 @@ def search(text, origin_id, transit, now=None, day=None, suggest=None, may_retry
         # Fallback: one more AI call that knows what failed, so it can pick reachable places instead.
         base["retried"] = True
         try:
-            s2 = suggest(text, today, avoid=rejected)
+            s2 = suggest(text, today, avoid=shown + rejected)
         except llm.LLMError:
             s2 = {"candidates": []}
-        seen = {c["name"].lower() for c in s["candidates"]}
+        seen = {c["name"].lower() for c in s["candidates"]} | excluded
         fresh = [c for c in s2["candidates"] if c["name"].lower() not in seen]
         more, rejected2 = check(fresh, transit, day, origin_id, earliest, source, MAX_RESULTS, nights, auto)
         results, rejected = more, rejected + rejected2

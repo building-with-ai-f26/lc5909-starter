@@ -180,11 +180,15 @@ class Handler(BaseHTTPRequestHandler):
             length = str(body.get("length") or "any")
             if length not in agent.LENGTHS:
                 return self._send(400, {"error": "Invalid trip length."})
+            exclude = body.get("exclude") or []
+            if (not isinstance(exclude, list) or len(exclude) > llm.MAX_AVOID
+                    or not all(isinstance(n, str) and 0 < len(n) <= 100 for n in exclude)):
+                return self._send(400, {"error": "Invalid list of places already shown."})
             if not parse_budget_left():
                 return self._send(429, {"error": "Daily AI limit reached. Try again tomorrow."})
             try:
                 return self._send(200, agent.search(
-                    text, origin, t, day=day, length=length,
+                    text, origin, t, day=day, length=length, exclude=exclude,
                     # no fallback AI call if the user already pressed Stop: it would cost money for nothing
                     may_retry=lambda: not client_gone(self.connection) and parse_budget_left()))
             except llm.LLMError as e:

@@ -186,21 +186,27 @@ $("q").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey
 const STEPS = ["Reading what you want…", "Finding real places that match…", "Checking each place on Wikipedia and OpenStreetMap…", "Checking trains there and back on the MTA timetable…", "Collecting photos and official websites…"];
 
 let SEARCH = null;  // the running search's AbortController: pressing the button again while it runs stops it
+let SHOWN = [], BATCH = 0;  // places already shown for these words, so "Show different places" can ask for others
 
-$("go").onclick = async () => {
-  if (SEARCH) { SEARCH.abort(); return; }  // second press = stop
+$("go").onclick = () => SEARCH ? SEARCH.abort() : runSearch(false);  // second press = stop
+
+async function runSearch(more) {
   const text = $("q").value.trim();
   if (!text) { $("q").focus(); return; }
   const btn = $("go"); btn.innerHTML = '<span class="spinner"></span> Planning… tap to stop';
   btn.title = "Stop this search and start over";
   const ctrl = SEARCH = new AbortController(), started = Date.now();
+  if (!more) { SHOWN = []; BATCH = 0; }
+  BATCH += 1;
+  const exclude = more ? SHOWN.slice(-50) : [];
   $("detail").classList.add("hidden"); $("results").innerHTML = "";
   let i = 0; $("status").innerHTML = `<p class="muted">${STEPS[0]}</p>`;
   const tick = setInterval(() => { i = Math.min(i + 1, STEPS.length - 1); $("status").innerHTML = `<p class="muted">${STEPS[i]}</p>`; }, 2500);
   try {
-    const r = await api("/api/search", { text, origin: $("origin").value, date: $("date").value || null, length: $("length").value }, ctrl.signal);
+    const r = await api("/api/search", { text, origin: $("origin").value, date: $("date").value || null, length: $("length").value, exclude }, ctrl.signal);
+    for (const x of [...r.results, ...r.rejected]) if (!SHOWN.includes(x.name)) SHOWN.push(x.name);
     LAST = r; renderResults(r);
-    track("searched_trip", { ok: true, results: r.results.length, rejected: r.rejected.length, retried: r.retried, has_date: !!$("date").value });
+    track("searched_trip", { ok: true, results: r.results.length, rejected: r.rejected.length, retried: r.retried, has_date: !!$("date").value, more, batch: BATCH });
   } catch (e) {
     if (e.name === "AbortError") {
       $("status").innerHTML = `<p class="note">Stopped. Change your words, station, date or trip length, then press <b>Plan my trip</b> again.</p>`;
@@ -214,7 +220,7 @@ $("go").onclick = async () => {
     clearInterval(tick); btn.textContent = "Plan my trip"; btn.title = "";
     if (SEARCH === ctrl) SEARCH = null;
   }
-};
+}
 
 const ICON = { walk: "🚶", taxi: "🚕", train: "🚆", activity: "✨", stay: "🛏" };
 
@@ -244,7 +250,9 @@ function renderResults(r) {
   $("status").innerHTML = head + r.notes.map((n) => `<p class="note">${esc(n)}</p>`).join("") +
     r.follow_up.map((q) => `<p class="note">❓ ${esc(q)} <span class="muted">Add it to your request and search again.</span></p>`).join("");
   $("results").innerHTML = `<div class="cards">${r.results.map((x, i) => card(x, i)).join("")}</div>` +
-    (r.rejected.length ? `<details class="rej"${r.results.length ? "" : " open"}><summary>Also checked, not recommended (${r.rejected.length})</summary><ul>${r.rejected.map((x) => `<li><b>${esc(x.name)}</b>: ${esc(x.reason)}</li>`).join("")}</ul></details>` : "");
+    (r.rejected.length ? `<details class="rej"${r.results.length ? "" : " open"}><summary>Also checked, not recommended (${r.rejected.length})</summary><ul>${r.rejected.map((x) => `<li><b>${esc(x.name)}</b>: ${esc(x.reason)}</li>`).join("")}</ul></details>` : "") +
+    (SHOWN.length ? `<div class="fixes"><button class="chip" type="button" id="more" title="Ask for places you haven't seen yet">🔄 Show different places</button></div>` : "");
+  if ($("more")) $("more").onclick = () => { if (!SEARCH) runSearch(true); };
   document.querySelectorAll(".card").forEach((el) => el.onclick = () => openPlan(+el.dataset.i));
   if (!r.results.length) {
     $("fixDay").onclick = () => {
