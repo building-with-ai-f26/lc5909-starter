@@ -17,9 +17,27 @@
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="" />
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
   <style>
-    :root { --bg:#f5f4ef; --card:#fff; --text:#1d2420; --muted:#5d6762; --border:#e2e0d8; --accent:#2f6b4f; --accent-soft:#e6f0ea; --warn:#a54d07; --warn-soft:#fff4e5; --ai:#6b4fa3; --ai-soft:#f1ecfa; }
+    :root { /* winter, cozy: snow cream, kitten peach, scarf ice blue, warm bark brown */
+      --bg:#f8f4ef; --card:#fffdfa; --text:#3b322e; --muted:#7a6c64; --border:#ecdfd3;
+      --accent:#9a5230; --accent-2:#e3a27a; --accent-soft:#fbeadc; --ice:#a9c4e8; --ice-soft:#e8f0fa; --ice-text:#35577f;
+      --warn:#9c4612; --warn-soft:#fff0e2; --ai:#5b6fa8; --ai-soft:#edf1fa; }
     * { box-sizing:border-box; }
-    body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; background:var(--bg); color:var(--text); line-height:1.5; }
+    body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; color:var(--text); line-height:1.5;
+      background:linear-gradient(180deg, var(--ice-soft) 0, #f3f1f2 380px, var(--bg) 760px) no-repeat, var(--bg); }
+    .hero-head { text-align:center; padding:8px 0 4px; }
+    .hero-head .sub { max-width:640px; margin:4px auto 6px; }
+    h2.sec-title { font-size:20px; margin:28px 0 4px; }
+    .pop { display:grid; grid-template-columns:repeat(auto-fill, minmax(220px, 1fr)); gap:14px; margin-top:10px; }
+    .popcard { text-align:left; background:var(--card); border:1px solid var(--border); border-radius:18px; overflow:hidden; padding:0; cursor:pointer; color:var(--text);
+      box-shadow:0 6px 18px rgba(166,92,55,.08); display:flex; flex-direction:column; font-size:14px; min-height:44px; transition:transform .15s, box-shadow .15s; }
+    .popcard:hover { transform:translateY(-2px); box-shadow:0 10px 24px rgba(166,92,55,.14); }
+    .popcard img, .popcard .noimg { width:100%; height:150px; object-fit:cover; display:block; background:var(--ice-soft); }
+    .popcard .noimg { display:flex; align-items:center; justify-content:center; font-size:40px; }
+    .popcard .pb { padding:10px 14px 14px; display:flex; flex-direction:column; gap:4px; }
+    .popcard .about { color:var(--muted); font-size:13px; display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; }
+    .popcard .stat { font-size:13px; color:var(--ice-text); font-weight:600; }
+    .badge { display:inline-block; font-size:11px; font-weight:700; letter-spacing:.03em; color:var(--ice-text); background:var(--ice-soft); border-radius:999px; padding:1px 8px; }
+    .from { font-size:13px; color:var(--muted); }
     .wrap { max-width:980px; margin:0 auto; padding:28px 16px 80px; }
     h1 { margin:0; font-size:30px; letter-spacing:-0.5px; }
     h2 { font-size:20px; margin:0 0 8px; }
@@ -33,7 +51,7 @@
     button:disabled { opacity:.6; cursor:wait; }
     input, select, textarea { font:inherit; padding:10px 12px; border:1px solid var(--border); border-radius:10px; background:#fff; min-height:44px; }
 
-    .search { background:var(--card); border:1px solid var(--border); border-radius:16px; padding:16px; box-shadow:0 2px 10px rgba(0,0,0,.04); }
+    .search { background:var(--card); border:1px solid var(--border); border-radius:22px; padding:18px; box-shadow:0 10px 30px rgba(53,87,127,.10); }
     .search textarea { width:100%; border:0; font-size:18px; resize:none; outline:none; padding:4px; }
     .search .bar { display:flex; flex-wrap:wrap; gap:8px; align-items:center; border-top:1px solid var(--border); padding-top:12px; margin-top:8px; }
     .search .bar select { flex:1 1 200px; }
@@ -47,9 +65,9 @@
     .status { margin:18px 0 6px; }
     .note { background:var(--warn-soft); border-radius:10px; padding:8px 12px; margin:6px 0; font-size:14px; }
     .cards { display:grid; grid-template-columns:repeat(auto-fit,minmax(260px,1fr)); gap:16px; margin-top:12px; }
-    .card { background:var(--card); border:1px solid var(--border); border-radius:16px; overflow:hidden; display:flex; flex-direction:column; cursor:pointer; transition:transform .1s, box-shadow .1s; }
-    .card:hover { transform:translateY(-2px); box-shadow:0 6px 20px rgba(0,0,0,.08); }
-    .card img, .card .noimg { width:100%; height:180px; object-fit:cover; background:#dfe7e1; display:block; }
+    .card { background:var(--card); border:1px solid var(--border); border-radius:18px; box-shadow:0 6px 18px rgba(166,92,55,.08); overflow:hidden; display:flex; flex-direction:column; cursor:pointer; transition:transform .1s, box-shadow .1s; }
+    .card:hover { transform:translateY(-2px); box-shadow:0 10px 24px rgba(166,92,55,.14); }
+    .card img, .card .noimg { width:100%; height:180px; object-fit:cover; background:var(--ice-soft); display:block; }
     .card .noimg { display:flex; align-items:center; justify-content:center; font-size:40px; }
     .card .body { padding:14px; flex:1; display:flex; flex-direction:column; gap:6px; }
     .card .name { font-weight:700; font-size:17px; }
@@ -59,6 +77,26 @@
     details.rej { margin-top:16px; font-size:14px; }
     details.rej li { margin:4px 0; }
     .fixes { display:flex; flex-wrap:wrap; gap:8px; margin:10px 0; }
+    details.sec { border:1px solid var(--border); border-radius:12px; background:#fff; margin:8px 0; }
+    details.sec > summary { cursor:pointer; padding:12px 14px; min-height:44px; list-style:none; display:flex; flex-wrap:wrap; gap:6px; align-items:baseline; }
+    details.sec > summary::-webkit-details-marker { display:none; }
+    details.sec > summary::after { content:"▸"; margin-left:auto; color:var(--muted); }
+    details.sec[open] > summary::after { content:"▾"; }
+    details.sec .secbody { padding:0 14px 12px; }
+    .trip { display:flex; flex-wrap:wrap; gap:6px; align-items:center; justify-content:space-between; background:#fff; border:1px solid var(--border); border-radius:10px; padding:8px 12px; margin:6px 0; font-size:14px; }
+    .q { margin:12px 0; }
+    .q .opts { display:flex; flex-wrap:wrap; gap:6px; margin-top:6px; }
+    .q .opts button { background:#fff; border:1px solid var(--border); border-radius:999px; padding:6px 12px; min-height:36px; cursor:pointer; color:var(--text); font-size:13px; }
+    .q .opts button.on { background:var(--accent); border-color:var(--accent); color:#fff; }
+    .rev { border-top:1px solid var(--border); padding:8px 0; font-size:14px; }
+    img.hero { width:100%; max-height:260px; object-fit:cover; border-radius:14px; margin-top:12px; display:block; }
+    p.howto { background:#fff; border:1px solid var(--border); border-radius:12px; padding:10px 14px; line-height:1.6; }
+    .themes { display:grid; grid-template-columns:repeat(auto-fill, minmax(150px, 1fr)); gap:8px; margin-top:6px; }
+    .theme { display:flex; flex-direction:column; align-items:flex-start; gap:2px; text-align:left; background:#fff; border:1px solid var(--border); border-radius:12px; padding:10px 12px; cursor:pointer; color:var(--text); font-size:14px; min-height:44px; }
+    .theme:hover { border-color:var(--ice); background:var(--ice-soft); }
+    .theme .ti { font-size:22px; line-height:1.2; }
+    .theme .muted { font-size:12px; }
+    .search .bar label.latest { display:flex; align-items:center; gap:6px; font-size:13px; color:var(--muted); white-space:nowrap; }
 
     .detail { background:var(--card); border:1px solid var(--border); border-radius:16px; padding:18px; margin-top:20px; }
     .gallery { display:grid; grid-template-columns:2fr 1fr 1fr; grid-auto-rows:150px; gap:6px; border-radius:12px; overflow:hidden; }
@@ -69,9 +107,9 @@
     .gallery figcaption a { color:#fff; }
     .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:18px; }
     #map { height:320px; border-radius:12px; border:1px solid var(--border); }
-    .bigclock { background:var(--accent); color:#fff; border-radius:14px; padding:14px 16px; }
+    .bigclock { background:linear-gradient(135deg, #a65c37, #86432a); color:#fff; border-radius:18px; padding:16px 18px; box-shadow:0 8px 22px rgba(166,92,55,.22); }
     .bigclock .t { font-size:34px; font-weight:800; line-height:1.1; }
-    .bigclock .muted { color:#d6e8de; }
+    .bigclock .muted { color:#ffffff; opacity:.95; }
     .timeline { list-style:none; padding:0; margin:0; border-left:3px solid var(--border); }
     .timeline li { position:relative; padding:8px 0 10px 18px; }
     .timeline li::before { content:""; position:absolute; left:-8px; top:14px; width:13px; height:13px; border-radius:50%; background:#fff; border:3px solid var(--accent); }
@@ -130,28 +168,42 @@
 </head>
 <body>
 <div class="wrap">
-  <h1>🚆 TrailTrain</h1>
-  <p class="sub">Car-free day trips and one-night getaways from NYC. Every idea is checked against the MTA timetable, so you know you can get home.</p>
-  <p class="muted" style="margin:-12px 0 16px;">Heads-up: this app uses PostHog analytics and session replay, so your clicks and scrolling are recorded to help improve TrailTrain. Text you type is masked.</p>
+  <header class="hero-head">
+    <h1>🚆 TrailTrain</h1>
+    <p class="sub">Car-free day trips and one-night getaways from NYC. Every idea is checked against the MTA timetable, so you know you can get home.</p>
+  </header>
 
   <div class="search">
     <textarea id="q" rows="2" maxlength="500" placeholder="What kind of trip? e.g. This Wednesday, a farm where I can feed animals"></textarea>
     <div class="bar">
-      <select id="origin" aria-label="Starting station"><option>Loading stations…</option></select>
-      <button class="ghost" id="locate" type="button" title="Pick the station nearest to you">📍 Near me</button>
+      <select id="origin" class="hidden" aria-label="Starting station"><option>Loading stations…</option></select>
+      <button class="ghost" id="locate" type="button" title="Start from the station nearest to you">📍 Near me</button>
       <select id="length" aria-label="Trip length" title="Any: follows your words, and adds a night if a day is too short">
         <option value="any">Any length</option><option value="day">Day trip</option><option value="overnight">1 night</option>
       </select>
+      <label class="latest" title="Optional: the latest time you can leave. Places you can't reach by a train leaving by then are skipped.">Leave by
+        <input id="latest" type="time" aria-label="Latest departure time (optional)" /></label>
       <input id="date" type="date" aria-label="Date (optional)" title="Date (optional: you can also just say it)" />
       <button class="go" id="go" type="button">Plan my trip</button>
     </div>
-    <div class="examples">
-      <button class="chip" type="button">This Wednesday, a farm where I can feed animals</button>
-      <button class="chip" type="button">Saturday hike with a river view, back by 7pm</button>
-      <button class="chip" type="button">Beach walk on Long Island this Sunday</button>
-      <button class="chip" type="button">A cozy inn in the Hudson Valley for one night this weekend</button>
-    </div>
-    <p class="muted" id="loc-msg" style="margin:8px 0 0"></p>
+    <p class="from" id="fromLabel" style="margin:8px 0 0">From Grand Central</p>
+    <p class="muted" id="loc-msg" style="margin:4px 0 0"></p>
+  </div>
+
+  <section id="popularSec">
+    <h2 class="sec-title">❄️ Where people went recently</h2>
+    <p class="muted" id="popNote" style="margin:0">Loading…</p>
+    <div class="pop" id="popular"></div>
+  </section>
+
+  <section>
+    <h2 class="sec-title">Not sure? Browse a theme</h2>
+    <div class="themes" id="themes"></div>
+  </section>
+
+  <div class="search" style="margin-top:24px">
+    <p id="accuracy" class="muted hidden" style="font-size:13px;margin:0"></p>
+    <div id="tripsBox" class="hidden" style="margin-top:10px"><div class="muted" style="font-size:13px">Your trips</div><div id="trips"></div></div>
     <div id="memory" class="hidden" style="margin-top:10px">
       <div class="muted" style="font-size:13px">Your recent searches</div>
       <div class="examples" id="recent"></div>
@@ -162,6 +214,8 @@
   <div id="status" class="status"></div>
   <div id="results"></div>
   <div id="detail" class="detail hidden"></div>
+  <div id="review" class="detail hidden"></div>
+  <footer class="muted" style="text-align:center;font-size:12px;margin:40px 0 16px;">Heads-up: this app uses PostHog analytics and session replay, so your clicks and scrolling are recorded to help improve TrailTrain. Text you type is masked.</footer>
 </div>
 
 <script>
@@ -189,7 +243,7 @@ async function loadStations(tries = 0) {
         .map((s) => `<option value="${esc(s.id)}">${esc(s.name)}</option>`).join("") + "</optgroup>").join("");
     const gc = STATIONS.find((s) => s.agency === "MNR" && s.name === "Grand Central");
     $("origin").value = gc ? gc.id : STATIONS[0].id;
-    applyPrefs();
+    applyPrefs(); showOrigin();
   } catch (e) {
     if (tries < 20) setTimeout(() => loadStations(tries + 1), 3000);
     $("origin").innerHTML = "<option>Loading MTA timetable…</option>";
@@ -208,16 +262,70 @@ $("locate").onclick = () => {
     const { latitude: la, longitude: lo } = pos.coords;
     const best = STATIONS.map((s) => ({ s, d: km(la, lo, s.lat, s.lon) })).sort((a, b) => a.d - b.d)[0];
     if (!best) return;
-    $("origin").value = best.s.id;
+    $("origin").value = best.s.id; showOrigin();
     $("loc-msg").textContent = `Starting from ${best.s.name} (${best.d.toFixed(1)} km from you).` + (best.d > 15 ? " You seem to be outside NYC, so this is the closest NYC station." : "");
     track("used_location", { km: Math.round(best.d) });
     savePrefs();
   }, () => { $("loc-msg").textContent = "Location not available. Pick your station from the list."; }, { timeout: 8000 });
 };
-document.querySelectorAll(".chip").forEach((c) => c.onclick = () => { $("q").value = c.textContent; $("q").focus(); });
+// ---- Browse by theme: one tap fills in the words (and the trip length) and searches. Uses the date picker if set.
+const THEMES = [
+  { icon: "🐑", title: "Farm animals", sub: "See and feed animals", q: "a farm where I can see and feed animals" },
+  { icon: "🥾", title: "Hike & views", sub: "Trails above the Hudson", q: "a hike with a great view of the Hudson River" },
+  { icon: "🏖️", title: "Beach day", sub: "Long Island shores", q: "a beach walk on Long Island" },
+  { icon: "🏘️", title: "Small-town stroll", sub: "Cafes, shops, river walks", q: "a walkable small town with cafes and shops" },
+  { icon: "🖼️", title: "Art & history", sub: "Museums, historic houses", q: "an art museum or historic house, and lunch nearby" },
+  { icon: "☔", title: "Rainy day", sub: "Mostly indoors", q: "something mostly indoors for a rainy day, like a museum or a market" },
+  { icon: "🍎", title: "Farm stands & cider", sub: "Markets, orchards, tastings", q: "a farm market, orchard or cidery" },
+  { icon: "🛏️", title: "One night away", sub: "A cozy inn, two days", q: "a cozy inn in a small town for one night", length: "overnight" },
+];
+$("themes").innerHTML = THEMES.map((t, i) => `<button class="theme" type="button" data-theme="${i}"><span class="ti">${t.icon}</span><b>${esc(t.title)}</b><span class="muted">${esc(t.sub)}</span></button>`).join("");
+$("themes").querySelectorAll("[data-theme]").forEach((b) => b.onclick = () => {
+  if (SEARCH) return;
+  const t = THEMES[+b.dataset.theme];
+  track("picked_theme", { theme: t.title });
+  $("q").value = t.q;
+  $("length").value = t.length || "any";
+  runSearch(false);
+});
 $("q").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); if (!SEARCH) $("go").click(); } });
 
-const STEPS = ["Reading what you want…", "Finding real places that match…", "Checking each place on Wikipedia and OpenStreetMap…", "Checking trains there and back on the MTA timetable…", "Collecting photos and official websites…"];
+// Streamed search: the server sends one JSON object per line (status, meta, result, done or error),
+// so real progress shows and each card appears as soon as it is ready.
+async function streamSearch(body, signal, onEvent) {
+  const res = await fetch("/api/search", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...body, stream: true }), signal });
+  if (!res.ok) {  // refused before planning started (rate limit, bad input, loading): a normal JSON error
+    let data = {}; try { data = await res.json(); } catch (e) {}
+    const err = new Error(data.error || "Request failed"); err.status = res.status; throw err;
+  }
+  const handle = (line) => {
+    if (!line.trim()) return null;
+    const ev = JSON.parse(line);
+    if (ev.type === "error") { const err = new Error(ev.error); err.status = ev.status; throw err; }
+    if (ev.type === "done") return ev.data;
+    onEvent(ev.type, ev.data); return null;
+  };
+  let buf = "", done = null;
+  if (res.body && res.body.getReader) {
+    const reader = res.body.getReader(), dec = new TextDecoder();
+    for (;;) {
+      const { value, done: end } = await reader.read();
+      if (end) break;
+      buf += dec.decode(value, { stream: true });
+      let nl;
+      while ((nl = buf.indexOf("\n")) >= 0) { done = handle(buf.slice(0, nl)) || done; buf = buf.slice(nl + 1); }
+    }
+  } else { buf = await res.text(); }
+  for (const line of buf.split("\n")) done = handle(line) || done;
+  if (!done) throw new Error("The connection was lost before the plan was finished. Please try again.");
+  return done;
+}
+
+function showProgress(text) {
+  const el = $("progress");
+  if (el) el.innerHTML = `<span class="spinner"></span> ${esc(text)}`;
+  else $("status").innerHTML = `<p class="muted" id="progress"><span class="spinner"></span> ${esc(text)}</p>`;
+}
 
 let SEARCH = null;  // the running search's AbortController: pressing the button again while it runs stops it
 let SHOWN = [], BATCH = 0, FROM_FU = false;  // FROM_FU: this search came from tapping an answer to the AI's question  // places already shown for these words, so "Show different places" can ask for others
@@ -235,10 +343,25 @@ async function runSearch(more) {
   const exclude = more ? SHOWN.slice(-50) : [], fromFollowUp = FROM_FU;
   FROM_FU = false;
   $("detail").classList.add("hidden"); $("results").innerHTML = "";
-  let i = 0; $("status").innerHTML = `<p class="muted">${STEPS[0]}</p>`;
-  const tick = setInterval(() => { i = Math.min(i + 1, STEPS.length - 1); $("status").innerHTML = `<p class="muted">${STEPS[i]}</p>`; }, 2500);
+  showProgress("Reading what you want…");
+  const partial = [];
+  const onEvent = (kind, data) => {
+    if (SEARCH !== ctrl) return;
+    if (kind === "status") showProgress(data);
+    if (kind === "meta") {
+      LAST = { ...data, results: partial, rejected: [] };
+      $("status").innerHTML = `<h2>Planning trips for ${esc(data.date_label)}${data.theme ? " · " + esc(data.theme) : ""}</h2><p class="muted" id="progress"></p>`
+        + data.notes.map((n) => `<p class="note">${esc(n)}</p>`).join("");
+      $("results").innerHTML = `<div class="cards" id="cards"></div>`;
+    }
+    if (kind === "result" && $("cards")) {
+      partial[data.rank] = data.result;
+      $("cards").innerHTML = partial.map((x, k) => x ? card(x, k) : "").join("");
+      document.querySelectorAll(".card").forEach((el) => el.onclick = () => openPlan(+el.dataset.i));
+    }
+  };
   try {
-    const r = await api("/api/search", { text, origin: $("origin").value, date: $("date").value || null, length: $("length").value, exclude }, ctrl.signal);
+    const r = await streamSearch({ text, origin: $("origin").value, date: $("date").value || null, length: $("length").value, exclude, latest: $("latest").value || null }, ctrl.signal, onEvent);
     for (const x of [...r.results, ...r.rejected]) if (!SHOWN.includes(x.name)) SHOWN.push(x.name);
     LAST = r; renderResults(r);
     if (MEM.on && !more) {  // the server saves it too; show it now without another request
@@ -257,7 +380,7 @@ async function runSearch(more) {
       track("searched_trip", { ok: false, status: e.status || 0 });
     }
   } finally {
-    clearInterval(tick); btn.textContent = "Plan my trip"; btn.title = "";
+    btn.textContent = "Plan my trip"; btn.title = "";
     if (SEARCH === ctrl) SEARCH = null;
   }
 }
@@ -278,12 +401,12 @@ function stayBox(x) {
 function renderResults(r) {
   const head = r.results.length
     ? `<h2>${r.results.length} trip${r.results.length > 1 ? "s" : ""} for ${esc(r.date_label)}${r.theme ? " · " + esc(r.theme) : ""}</h2>
-       <p class="muted">From ${esc(r.origin)} · leaving after ${esc(r.earliest_departure)}${r.nights ? " · 1 night" : ""} · every option has a verified train home (scheduled times, not live).</p>`
+       <p class="muted">From ${esc(r.origin)} · leaving after ${esc(r.earliest_departure)}${r.latest_departure ? " and by " + esc(r.latest_departure) : ""}${r.nights ? " · 1 night" : ""} · every option has a verified train home (scheduled times, not live).</p>`
     : `<h2>No trip I could verify for ${esc(r.date_label)}</h2>
        <p class="muted">${r.retried ? "I checked the AI's ideas, then asked it for different places, but" : "I checked the AI's ideas, but"} none can be reached by train and back that day. I won't show a trip I can't verify; the reasons are below.</p>
        <div class="fixes">
          <button class="chip" type="button" id="fixDay">Try the next day</button>
-         <button class="chip" type="button" id="fixStation">Start from another station</button>
+         <button class="chip" type="button" id="fixStation">Start from the station near me</button>
          <button class="chip" type="button" id="fixWords">Change my words</button>
          ${r.length !== "overnight" ? `<button class="chip" type="button" id="fixNight">Try 1 night</button>` : ""}
        </div>`;
@@ -309,7 +432,7 @@ function renderResults(r) {
       const d = new Date(r.date + "T12:00:00"); d.setDate(d.getDate() + 1);
       $("date").value = d.toISOString().slice(0, 10); track("used_fix", { fix: "next_day", retried: r.retried }); $("go").click();
     };
-    $("fixStation").onclick = () => { track("used_fix", { fix: "station", retried: r.retried }); $("origin").scrollIntoView({ block: "center" }); $("origin").focus(); };
+    $("fixStation").onclick = () => { track("used_fix", { fix: "station", retried: r.retried }); $("locate").scrollIntoView({ block: "center" }); $("locate").focus(); };
     if ($("fixNight")) $("fixNight").onclick = () => { $("length").value = "overnight"; track("used_fix", { fix: "overnight", retried: r.retried }); $("go").click(); };
     $("fixWords").onclick = () => { track("used_fix", { fix: "words", retried: r.retried }); $("q").focus(); $("q").select(); };
   }
@@ -327,6 +450,9 @@ function card(x, i) {
         <span class="tag">${esc(p.railroad)} · ${esc(p.station.name)}</span>
         <span class="tag">${ICON[p.access.mode]} ${p.access.minutes} min from station</span>
         ${wxTag(p)}
+        ${p.hours && p.hours.status === "open" ? `<span class="tag">🕘 Open ${esc(p.hours.text)}</span>` : `<span class="tag warn" title="No opening hours found on OpenStreetMap">🕘 Hours not verified</span>`}
+        ${p.cost ? `<span class="tag" title="Estimate for one adult, off-peak">≈ $${p.cost.total} round trip (est.)</span>` : ""}
+        ${(p.alerts || []).some((a) => a.severity === "warn") ? `<span class="tag warn">⚠ MTA alert</span>` : ""}
         ${p.nights ? `<span class="tag">🛏 1 night${p.auto_overnight ? " (too far for a day)" : ""}</span>` : ""}
         ${x.seasonal_note ? `<span class="tag warn">⚠ season</span>` : ""}
       </div>
@@ -342,49 +468,65 @@ function openPlan(i) {
       <figcaption>${esc(ph.date)} · ${esc(ph.author)} · ${esc(ph.license)} · <a href="${safeHref(ph.page)}" target="_blank" rel="noopener">source</a></figcaption></figure>`).join("");
   const last2 = p.last_two.map((j, k) => `${esc(j.dep)} → ${esc(p.start.name)} ${esc(j.arr)}${k === p.last_two.length - 1 ? " (last train)" : ""}`).join("<br>");
   const osmDir = `https://www.openstreetmap.org/directions?engine=fossgis_osrm_${p.access.mode === "walk" ? "foot" : "car"}&route=${p.station.lat}%2C${p.station.lon}%3B${pl.lat}%2C${pl.lon}`;
+  const hero = pl.photos[0];
+  const warn = (p.alerts || []).filter((a) => a.severity === "warn");
+  const legsOut = p.outbound.legs.map((l) => `${esc(l.dep)} ${esc(l.from)} → ${esc(l.to)}`).join(", change, ");
+  const h = p.hours || {};
+  const sec = (id, title, summary, body, open = false) =>
+    `<details class="sec" id="${id}"${open ? " open" : ""}><summary><b>${title}</b> <span class="muted">${summary}</span></summary><div class="secbody">${body}</div></details>`;
   $("detail").innerHTML = `
     <button class="ghost" id="back" type="button">← All options</button>
+    ${hero ? `<img class="hero" src="${esc(hero.url)}" alt="${esc(hero.caption)}" />` : ""}
     <h2 style="margin-top:14px">${esc(x.name)}</h2>
-    <p class="muted">${esc(x.town)} · ${esc(LAST.date_label)}</p>
-    ${photos ? `<div class="gallery">${photos}</div><p class="muted">Photos: Wikimedia Commons, taken near this place (date = when the photo was taken).</p>` : `<p class="muted">No Wikimedia Commons photos found near this place.</p>`}
-    <div class="grid2" style="margin-top:12px">
-      <div>
-        <div class="bigclock">
-          <div class="muted">Leave ${esc(x.name)}${p.nights ? " on " + esc(p.return_label) : ""} by</div>
-          <div class="t">${esc(p.latest_leave)}</div>
-          <div class="muted">${p.access.mode === "walk" ? "walk" : "taxi"} ${p.access.minutes} min + 15 min spare, to catch the ${esc(p.last_two[0].dep)} train${p.last_two.length > 1 ? " (the second-to-last; the last one is your backup)" : " (the only one left)"}</div>
-        </div>
-        <div id="wx"></div>
-        <h3>Trains home from ${esc(p.station.name)}${p.nights ? " on " + esc(p.return_label) : ""}</h3>
-        <p>Suggested: <b>${esc(p.recommended_return.dep)}</b> → ${esc(p.start.name)} ${esc(p.recommended_return.arr)}<br><span class="muted">Last two of the day:</span><br>${last2}</p>
-        <div id="wait"></div>
-        ${p.start_note ? `<p class="note">${esc(p.start_note)}</p>` : ""}
-        ${p.access.mode === "taxi" ? `<p class="note">🚕 ${p.access.km} km from the station: book a local taxi for the way back in advance; there may be none waiting.</p>` : ""}
-        ${x.seasonal_note ? `<p class="note">⚠ ${esc(x.seasonal_note)} <span class="tag ai">AI note</span></p>` : ""}
-        <p class="note">Opening hours: check the official website before you go.</p>
-        ${p.nights ? stayBox(x) : ""}
-      </div>
-      <div><div id="map"></div><p class="muted">Map © OpenStreetMap contributors</p></div>
+    <p class="muted">${esc(x.town)} · ${esc(LAST.date_label)}${p.nights ? " – " + esc(p.return_label) + " (1 night)" : ""}</p>
+    <div class="bigclock">
+      <div class="muted">Leave ${esc(x.name)}${p.nights ? " on " + esc(p.return_label) : ""} by</div>
+      <div class="t">${esc(p.latest_leave)}</div>
+      <div class="muted">${p.access.mode === "walk" ? "walk" : "taxi"} ${p.access.minutes} min + 15 min spare, to catch the ${esc(p.last_two[0].dep)} train${p.last_two.length > 1 ? " (the second-to-last; the last one is your backup)" : " (the only one left)"}</div>
     </div>
-    ${pl.summary ? `<h3>About</h3><p>${esc(pl.summary)} <span class="muted">(<a href="${safeHref(pl.wiki_url)}" target="_blank" rel="noopener">Wikipedia</a>)</span></p>` : ""}
-    <h3>${p.nights ? "Your trip" : "Your day"}</h3>
-    <p class="muted">Drag ⠿ (or use ↑ ↓) to reorder activities${p.nights ? ", including between Day 1 and Day 2" : ""}; −/+ changes how long you stay. Times and the train home update as you go. <button class="ghost" id="resetTl" type="button" style="min-height:30px;padding:2px 10px">Reset</button></p>
+    <p class="howto">🚆 <b>Go:</b> ${legsOut} (arrive ${esc(p.outbound.arr)}) · ${ICON[p.access.mode]} ${p.access.mode === "walk" ? "walk" : "taxi"} ${p.access.minutes} min<br>
+      🏠 <b>Back:</b> ${esc(p.recommended_return.dep)} from ${esc(p.station.name)} → ${esc(p.start.name)} ${esc(p.recommended_return.arr)}${p.cost ? ` · 💵 ≈ $${p.cost.total} round trip (est.)` : ""}</p>
+    ${MEM.on ? `<p><button class="btn" id="going" type="button">✓ I'm going on this trip</button> <span class="muted" id="goingMsg">Saves it to “Your trips” so you can review it afterwards.</span></p>` : ""}
+    ${warn.map((a) => `<p class="note warn">⚠ <b>${esc(a.type)}:</b> ${esc(a.header)}</p>`).join("")}
+    ${p.start_note ? `<p class="note">${esc(p.start_note)}</p>` : ""}
+    <h3 style="margin-bottom:4px">${p.nights ? "Your trip" : "Your day"}</h3>
+    <p class="muted" style="margin-top:0">Drag ⠿ (or use ↑ ↓) to reorder activities${p.nights ? ", including between Day 1 and Day 2" : ""}; −/+ changes how long you stay. Times and the train home update as you go. <button class="ghost" id="resetTl" type="button" style="min-height:30px;padding:2px 10px">Reset</button></p>
     <div id="fit"></div>
     <ol class="timeline" id="tl"></ol>
-    <h3>Take it with you</h3>
-    <div class="links">
-      <button class="btn" id="dlIcs" type="button">📅 Add train alarms to my calendar</button>
-      <button class="btn ghost" id="dlHtml" type="button">💾 Save an offline copy</button>
-    </div>
-    <p class="muted">The calendar file has alarms before your train out, before you need to leave, and for the train home (with the last train as backup). It follows your edited plan. The offline copy opens without internet.</p>
-    <h3>Check before you go</h3>
-    <div class="links">
-      ${pl.website ? `<a class="btn" href="${safeHref(pl.website)}" target="_blank" rel="noopener">Official website ↗</a>` : ""}
-      <a class="btn ghost" href="${safeHref(p.schedule_url)}" target="_blank" rel="noopener">${esc(p.railroad)} schedules ↗</a>
-      ${p.station.url ? `<a class="btn ghost" href="${safeHref(p.station.url)}" target="_blank" rel="noopener">${esc(p.station.name)} station ↗</a>` : ""}
-      <a class="btn ghost" href="${safeHref(osmDir)}" target="_blank" rel="noopener">Station → place directions ↗</a>
-    </div>
-    <p class="muted">${pl.website ? `Website found on: ${esc(pl.website_source)}. ` : "No official website could be verified. "}Place found on ${esc(pl.found_on)}. Train times: ${esc(LAST.source)}.</p>`;
+    ${sec("secTrains", "🚆 Trains home &amp; waiting", `${esc(p.recommended_return.dep)} suggested · last ${esc(p.last_two[p.last_two.length - 1].dep)}`, `
+      <p>Suggested: <b>${esc(p.recommended_return.dep)}</b> → ${esc(p.start.name)} ${esc(p.recommended_return.arr)}<br><span class="muted">Last two of the day${p.nights ? " (" + esc(p.return_label) + ")" : ""}:</span><br>${last2}</p>
+      <div id="wait"></div>
+      ${p.access.mode === "taxi" ? `<p class="note">🚕 ${p.access.km} km from the station: book a local taxi for the way back in advance; there may be none waiting.</p>` : ""}`)}
+    ${sec("secCheck", "🕘 Hours · 💵 cost · ⚠ alerts", `${h.status === "open" ? "open " + esc(h.text) : h.status === "unknown" || !h.status ? "hours not verified" : ""}${p.cost ? " · ≈ $" + p.cost.total : ""} · ${(p.alerts || []).length ? (p.alerts.length + " alert" + (p.alerts.length > 1 ? "s" : "")) : "no alerts"}`, `
+      ${hoursBox(p)}
+      ${costBox(p)}
+      ${alertBox(p)}
+      ${x.seasonal_note ? `<p class="note">⚠ ${esc(x.seasonal_note)} <span class="tag ai">AI note</span></p>` : ""}`)}
+    ${sec("secWx", "🌤 Weather", p.weather && p.weather.days.length ? `${p.weather.days[0].emoji} ${esc(p.weather.days[0].label)} · sunset ${esc(p.weather.days[0].sunset)}` : "no forecast yet", `<div id="wx"></div>`)}
+    ${sec("secMap", "🗺 Map &amp; photos", `${esc(p.station.name)} station → ${esc(x.name)} · ${pl.photos.length} photo${pl.photos.length === 1 ? "" : "s"}`, `
+      <div id="map"></div><p class="muted">Map © OpenStreetMap contributors</p>
+      ${photos ? `<div class="gallery">${photos}</div><p class="muted">Photos: Wikimedia Commons, taken near this place (date = when the photo was taken).</p>` : `<p class="muted">No Wikimedia Commons photos found near this place.</p>`}`)}
+    ${p.nights ? sec("secStay", "🛏 Where to stay", (x.stay_checked || {}).verified ? esc(x.stay_checked.name) : "not verified", stayBox(x)) : ""}
+    ${sec("secRev", "⭐ Traveler reviews", "loading…", `<div id="revBody" class="muted">Loading…</div>`)}
+    ${sec("secTake", "📥 Take it with you", "calendar alarms · offline copy", `
+      <div class="links">
+        <button class="btn" id="dlIcs" type="button">📅 Add train alarms to my calendar</button>
+        <button class="btn ghost" id="dlHtml" type="button">💾 Save an offline copy</button>
+      </div>
+      <p class="muted">The calendar file has alarms before your train out, before you need to leave, and for the train home (with the last train as backup). It follows your edited plan. The offline copy opens without internet.</p>`)}
+    ${sec("secLinks", "🔗 About, links &amp; sources", pl.website ? "official website" : "no official website found", `
+      ${pl.summary ? `<p>${esc(pl.summary)} <span class="muted">(<a href="${safeHref(pl.wiki_url)}" target="_blank" rel="noopener">Wikipedia</a>)</span></p>` : ""}
+      <div class="links">
+        ${pl.website ? `<a class="btn" href="${safeHref(pl.website)}" target="_blank" rel="noopener">Official website ↗</a>` : ""}
+        <a class="btn ghost" href="${safeHref(p.schedule_url)}" target="_blank" rel="noopener">${esc(p.railroad)} schedules ↗</a>
+        ${p.station.url ? `<a class="btn ghost" href="${safeHref(p.station.url)}" target="_blank" rel="noopener">${esc(p.station.name)} station ↗</a>` : ""}
+        <a class="btn ghost" href="${safeHref(osmDir)}" target="_blank" rel="noopener">Station → place directions ↗</a>
+      </div>
+      <p class="muted">${pl.website ? `Website found on: ${esc(pl.website_source)}. ` : "No official website could be verified. "}Place found on ${esc(pl.found_on)}. Train times: ${esc(LAST.source)}.</p>`)}`;
+  loadPlaceReviews(x.name);
+  if ($("going")) $("going").onclick = () => saveTrip(x, p);
+  // Leaflet can't size a map inside a closed section, so draw it when the section is opened.
+  $("secMap").addEventListener("toggle", () => { if ($("secMap").open) drawMap(p, pl, x.name); });
   $("detail").classList.remove("hidden");
   $("back").onclick = () => { $("detail").classList.add("hidden"); $("results").scrollIntoView({ behavior: "smooth" }); };
   $("detail").scrollIntoView({ behavior: "smooth" });
@@ -404,7 +546,6 @@ function openPlan(i) {
     download(fileName(x, p, "html"), buildOfflineHtml(x, p, r, new Date()), "text/html");
     track("saved_offline", { kind: "offline_copy", nights: p.nights, fit: r.fit, edited: (EDIT.edits || 0) > 0 });
   };
-  drawMap(p, pl, x.name);
 }
 
 // ---- Waiting for the train: a real countdown to the train home, and a "share my ride home" message
@@ -556,7 +697,7 @@ function buildOfflineHtml(x, p, r, now) {
   const link = (u, t) => u ? `<li><a href="${safeHref(u)}">${esc(t)}</a> <small>${esc(u)}</small></li>` : "";
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(x.name)} · TrailTrain</title><style>body{font:16px/1.5 system-ui,sans-serif;max-width:680px;margin:20px auto;padding:0 16px;color:#1f2a24}
-.clock{background:#2f6b4f;color:#fff;border-radius:12px;padding:12px 14px}.clock b{font-size:30px}ol{padding-left:20px}li.d{list-style:none;font-weight:800;margin-top:10px;color:#2f6b4f}small{color:#667}</style></head><body>
+.clock{background:#a65c37;color:#fff;border-radius:12px;padding:12px 14px}.clock b{font-size:30px}ol{padding-left:20px}li.d{list-style:none;font-weight:800;margin-top:10px;color:#a65c37}small{color:#667}</style></head><body>
 <h1>${esc(x.name)}</h1><p>${esc(x.town)} · ${esc(p.date)}${p.nights ? " to " + esc(p.return_date) + " (1 night)" : ""} · from ${esc(p.start.name)}</p>
 <div class="clock">Leave by <b>${hhmm(r.train.dep_min - p.access.minutes - p.buffer_min)}</b>${p.nights ? " on " + esc(p.return_label) : ""} for the ${esc(r.train.dep)} train from ${esc(p.station.name)}.<br>Backup: the last train at ${esc(p.last_two[p.last_two.length - 1].dep)}.</div>
 <h2>Your plan</h2><ol>${steps}</ol>
@@ -616,6 +757,31 @@ function sunsetOn(p, day) {
 
 // ---- Weather: real Open-Meteo forecast. Tap the panel to switch °F/°C; tabs switch days on 1-night trips.
 const temp = (c) => c == null ? "–" : UNIT === "F" ? Math.round(c * 9 / 5 + 32) : c;
+
+function hoursBox(p) {
+  const h = p.hours || { status: "unknown" };
+  if (h.status === "unknown") {
+    return `<p class="note warn">🕘 <b>Opening hours not verified.</b> ${h.raw ? `OpenStreetMap lists “${esc(h.raw)}”, which TrailTrain can’t read. ` : "OpenStreetMap has no hours for this place. "}Check the official website before you go.</p>`;
+  }
+  const days = (h.days || []).map((d, k) => `${p.nights ? `Day ${k + 1}: ` : ""}${d.status === "open" ? "open " + esc(d.text) : "closed"}`).join(" · ");
+  return `<p class="note">🕘 <b>${days}</b> on your ${p.nights ? "dates" : "date"} <span class="muted">(OpenStreetMap: “${esc(h.raw)}”, <a href="${safeHref(h.osm_url)}" target="_blank" rel="noopener">source</a>). Hours can change; check the official website.</span></p>`;
+}
+
+function costBox(p) {
+  const c = p.cost;
+  if (!c) return "";
+  return `<div class="note"><b>💵 About $${c.total} round trip</b> per adult <span class="tag">estimate</span><br>
+    Train: ≈ $${c.train_one_way.toFixed(2)} each way, off-peak${c.taxi_round_trip ? ` · Taxi: ≈ $${c.taxi_round_trip} there and back (before tip)` : " · Walk from the station: free"}${p.nights ? " · Place to stay not included" : ""}
+    <div class="muted" style="font-size:12px">${c.calibrated ? "Based on MTA’s 2026 Metro-North off-peak fares by distance" : "Rough estimate by distance (not yet checked against LIRR zone fares)"}. Weekday trains into NYC 6–10am or out of NYC 4–8pm cost more; buying on board costs more. <a href="${safeHref(c.fares_url)}" target="_blank" rel="noopener">Official fares ↗</a></div></div>`;
+}
+
+function alertBox(p) {
+  const list = p.alerts || [];
+  if (!list.length) return `<p class="muted" style="font-size:13px">✓ No MTA service alerts on these trains right now. <a href="${safeHref(p.alerts_url)}" target="_blank" rel="noopener">MTA alerts ↗</a></p>`;
+  return list.map((a) => `<div class="note${a.severity === "warn" ? " warn" : ""}">${a.severity === "warn" ? "⚠" : "ℹ"} <b>${esc(a.type)}:</b> ${esc(a.header)}
+      ${a.detail ? `<details><summary class="muted">More</summary>${esc(a.detail)}</details>` : ""}</div>`).join("")
+    + `<p class="muted" style="font-size:13px">Live MTA service alerts for these lines and stations. Check again on the day: <a href="${safeHref(p.alerts_url)}" target="_blank" rel="noopener">MTA alerts ↗</a></p>`;
+}
 
 function wxTag(p) {
   const d = p.weather && p.weather.days[0];
@@ -725,19 +891,20 @@ function drawMap(p, pl, name) {
   const st = [p.station.lat, p.station.lon], pt = [pl.lat, pl.lon];
   L.marker(st).addTo(map).bindPopup(`🚆 ${esc(p.station.name)} station`);
   L.marker(pt).addTo(map).bindPopup(esc(name)).openPopup();
-  L.polyline([st, pt], { color: p.access.mode === "walk" ? "#2f6b4f" : "#a54d07", dashArray: "6 6" }).addTo(map);
+  L.polyline([st, pt], { color: p.access.mode === "walk" ? "#35577f" : "#a65c37", dashArray: "6 6" }).addTo(map);
   map.fitBounds([st, pt], { padding: [40, 40], maxZoom: 15 });
 }
 
 // ---- Memory: preferences and recent searches live in Supabase, keyed by an anonymous ID in an HttpOnly
 // cookie set by the server. Nothing is kept in localStorage. If memory is off, the page works the same.
-const MEM = { on: false, prefs: {}, ready: false, timer: null, recent: [] };
+const MEM = { on: false, prefs: {}, ready: false, timer: null, recent: [], trips: [] };
 
 async function loadMemory() {
   try {
     const m = await api("/api/me");
     MEM.on = m.memory; MEM.prefs = m.prefs || {};
     MEM.recent = m.searches || []; renderRecent(MEM.recent);
+    MEM.trips = m.trips || []; renderTrips();
   } catch (e) { MEM.on = false; }
   MEM.ready = true; applyPrefs();
 }
@@ -745,6 +912,7 @@ async function loadMemory() {
 function applyPrefs() {
   const pr = MEM.prefs;
   if (pr.origin && STATIONS.some((s) => s.id === pr.origin)) $("origin").value = pr.origin;
+  showOrigin();
   if (pr.length) $("length").value = pr.length;
   if (pr.unit) UNIT = pr.unit;
 }
@@ -766,6 +934,7 @@ function renderRecent(list) {
     $("q").value = x.text;
     if (x.origin && STATIONS.some((s) => s.id === x.origin)) $("origin").value = x.origin;
     if (x.length) $("length").value = x.length;
+    showOrigin();
     runSearch(false);
   });
 }
@@ -775,12 +944,150 @@ $("length").addEventListener("change", savePrefs);
 $("forget").onclick = async () => {
   if (!confirm("Delete your saved preferences and search history? This can't be undone.")) return;
   try { await api("/api/forget", {}); } catch (e) {}
-  MEM.prefs = {}; MEM.recent = []; renderRecent([]); $("memory").classList.add("hidden"); MEM.on = false;
+  MEM.prefs = {}; MEM.recent = []; renderRecent([]); MEM.trips = []; renderTrips(); $("memory").classList.add("hidden"); MEM.on = false;
   $("loc-msg").textContent = "Done: your saved preferences and searches were deleted.";
 };
 
+// ---- Trips and reviews (prototype). "I'm going" saves a plan; afterwards the traveler says what TrailTrain got
+// right (trains, opening hours, time to leave, cost) and can share the review publicly, without any name.
+const QUESTIONS = [
+  { key: "trains", q: "Did the trains run as planned?", opts: [["as_planned", "As planned"], ["late", "Late"], ["missed", "I missed one"], ["cancelled", "Cancelled"]] },
+  { key: "open", q: "Was the place open as shown?", opts: [["open", "Yes"], ["closed", "It was closed"], ["different_hours", "Different hours"], ["not_checked", "Didn't notice"]] },
+  { key: "leave_by", q: "Was the “leave by” time right?", opts: [["too_early", "Too early"], ["right", "About right"], ["too_tight", "Too tight"]] },
+  { key: "cost", q: "Was the cost estimate close?", opts: [["close", "Close"], ["higher", "It cost more"], ["lower", "It cost less"], ["not_sure", "Not sure"]] },
+  { key: "stay", q: "How long did you stay there?", opts: [["under_1h", "Under 1 hour"], ["1_2h", "1–2 hours"], ["2_4h", "2–4 hours"], ["4h_plus", "4+ hours"]] },
+  { key: "match", q: "Did the place match what you wanted?", stars: true },
+  { key: "overall", q: "Overall, how was the trip with TrailTrain?", stars: true },
+];
+const LABEL = Object.fromEntries(QUESTIONS.filter((q) => q.opts).flatMap((q) => q.opts.map(([v, l]) => [q.key + ":" + v, l])));
+const stars = (n) => "★".repeat(n) + "☆".repeat(5 - n);
+
+async function saveTrip(x, p) {
+  const r = retime(p, EDIT.acts);
+  const plan = { place_name: x.name, town: x.town, trip_date: p.date, station: p.station.name, train_out: p.outbound.dep,
+    leave_by: p.latest_leave, train_home: r.train.dep, hours: (p.hours && p.hours.text) || "not verified",
+    cost_total: p.cost ? p.cost.total : 0, nights: p.nights, visit_minutes: x.visit_minutes,
+    about: x.why || "", photo: x.place.photos[0] ? x.place.photos[0].url : null, lat: x.place.lat, lon: x.place.lon };
+  $("going").disabled = true;
+  try {
+    const res = await api("/api/my-trips", { plan });
+    MEM.trips = [{ id: res.id, place_name: x.name, trip_date: p.date, plan, reviewed: false }, ...MEM.trips].slice(0, 10);
+    renderTrips();
+    track("saved_trip", { nights: p.nights, hours: (p.hours && p.hours.status) || "unknown", has_cost: !!p.cost });
+    $("goingMsg").textContent = "Saved to “Your trips”. After the trip, tell us what TrailTrain got right.";
+  } catch (e) { $("going").disabled = false; $("goingMsg").textContent = e.message; }
+}
+
+function renderTrips() {
+  const list = MEM.trips || [];
+  $("tripsBox").classList.toggle("hidden", !MEM.on || !list.length);
+  const today = new Date().toISOString().slice(0, 10);
+  $("trips").innerHTML = list.map((t, i) => `<div class="trip"><span>${t.trip_date < today && !t.reviewed ? "🔔 " : ""}<b>${esc(t.place_name)}</b> <span class="muted">${esc(t.trip_date)}</span></span>
+    ${t.reviewed ? `<span class="muted">Reviewed ✓</span> <button class="ghost" type="button" data-rev="${i}" style="min-height:30px;padding:2px 10px">Edit review</button>`
+      : `<button class="ghost" type="button" data-rev="${i}" style="min-height:30px;padding:2px 10px">${t.trip_date < today ? "How was it? Review" : "Review (demo: any time)"}</button>`}</div>`).join("");
+  $("trips").querySelectorAll("[data-rev]").forEach((b) => b.onclick = () => openReview(list[+b.dataset.rev]));
+}
+
+function openReview(t) {
+  const ans = {};
+  const pl = t.plan || {};
+  $("review").innerHTML = `<button class="ghost" id="revBack" type="button">← Back</button>
+    <h2 style="margin-top:14px">How was ${esc(t.place_name)}?</h2>
+    <p class="muted">${esc(t.trip_date)}${pl.station ? " · train " + esc(pl.train_out || "") + " to " + esc(pl.station) : ""}${pl.leave_by ? " · leave by " + esc(pl.leave_by) : ""}${pl.cost_total ? " · est. $" + esc(pl.cost_total) : ""}. Your answers show how accurate TrailTrain’s plans are.</p>
+    ${QUESTIONS.map((q) => `<div class="q"><b>${esc(q.q)}</b><div class="opts" data-q="${q.key}">${q.stars
+      ? [1, 2, 3, 4, 5].map((n) => `<button type="button" data-v="${n}" aria-label="${n} stars">${"★".repeat(n)}</button>`).join("")
+      : q.opts.map(([v, l]) => `<button type="button" data-v="${v}">${esc(l)}</button>`).join("")}</div></div>`).join("")}
+    <div class="q"><b>Anything else?</b> <span class="muted">(optional)</span><br><textarea id="revText" rows="3" maxlength="1000" style="width:100%;margin-top:6px" placeholder="What was great, what was off?"></textarea></div>
+    <label class="q" style="display:flex;gap:8px;align-items:flex-start"><input type="checkbox" id="revPublic" /> <span>Share this review publicly, without any name. Other people who look at ${esc(t.place_name)} will see your answers, stars, words and the month of your trip.</span></label>
+    <p><button class="btn" id="revSend" type="button">Send review</button> <span id="revMsg" class="muted"></span></p>`;
+  $("review").querySelectorAll(".opts").forEach((g) => g.querySelectorAll("button").forEach((b) => b.onclick = () => {
+    g.querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b));
+    ans[g.dataset.q] = /^\d$/.test(b.dataset.v) ? +b.dataset.v : b.dataset.v;
+  }));
+  $("revBack").onclick = () => { $("review").classList.add("hidden"); };
+  $("revSend").onclick = async () => {
+    if (QUESTIONS.some((q) => ans[q.key] === undefined)) { $("revMsg").textContent = "Please answer every question."; return; }
+    const review = { answers: { trains: ans.trains, open: ans.open, leave_by: ans.leave_by, cost: ans.cost, stay: ans.stay },
+      match: ans.match, overall: ans.overall, text: $("revText").value, public: $("revPublic").checked };
+    $("revSend").disabled = true;
+    try {
+      const res = await api("/api/reviews", { trip_id: t.id, review });
+      t.reviewed = true; renderTrips(); loadAccuracy();
+      track("sent_review", { public: review.public, overall: review.overall, match: review.match, ...review.answers,
+        has_text: !!review.text.trim() });  // the answers are fixed choices; the text itself is never sent
+      $("revMsg").textContent = res.public ? "Thanks! Your review is now public." : "Thanks! Saved privately.";
+    } catch (e) { $("revSend").disabled = false; $("revMsg").textContent = e.message; }
+  };
+  $("detail").classList.add("hidden");
+  $("review").classList.remove("hidden");
+  $("review").scrollIntoView({ behavior: "smooth" });
+}
+
+function statsLine(s) {
+  const parts = [["trains_as_planned", "trains as planned"], ["open_as_shown", "open as shown"], ["leave_by_right", "“leave by” right"], ["cost_close", "cost close"]]
+    .filter(([k]) => s[k] != null).map(([k, l]) => `${s[k]}% ${l}`);
+  return `${parts.join(" · ")} · ${stars(Math.round(s.avg_overall))} ${s.avg_overall}`;
+}
+
+async function loadPlaceReviews(name) {
+  try {
+    const d = await api("/api/reviews?place=" + encodeURIComponent(name));
+    const s = d.stats, sum = $("secRev") && $("secRev").querySelector("summary .muted");
+    if (sum) sum.textContent = s.reviews ? `${s.reviews} review${s.reviews > 1 ? "s" : ""} · ★ ${s.avg_overall}` : "no reviews yet";
+    if (!$("revBody")) return;
+    $("revBody").innerHTML = !s.reviews ? "No public reviews yet. Going? Tap “I'm going”, then review it after your trip." :
+      `<p><b>From ${s.reviews} traveler${s.reviews > 1 ? "s" : ""}:</b> ${statsLine(s)}</p>` + d.reviews.map((r) => `<div class="rev">
+        ${stars(r.overall)} <span class="muted">${esc(r.month)} · matched the wish ${r.match}/5</span><br>
+        <span class="muted">${["trains", "open", "leave_by", "cost"].map((k) => esc(LABEL[k + ":" + r.answers[k]] || "")).join(" · ")}</span>
+        ${r.text ? `<div>“${esc(r.text)}”</div>` : ""}</div>`).join("")
+      + `<p class="muted" style="font-size:12px">Prototype: reviews are anonymous and not moderated yet.</p>`;
+  } catch (e) { if ($("revBody")) $("revBody").textContent = "Reviews are unavailable right now."; }
+}
+
+async function loadAccuracy() {
+  try {
+    const s = await api("/api/stats");
+    if (!s.reviews) return;
+    $("accuracy").innerHTML = `📊 How accurate is TrailTrain? From ${s.reviews} traveler review${s.reviews > 1 ? "s" : ""}: ${statsLine(s)}`;
+    $("accuracy").classList.remove("hidden");
+  } catch (e) {}
+}
+
+function showOrigin() {
+  const o = $("origin").selectedOptions && $("origin").selectedOptions[0];
+  $("fromLabel").innerHTML = `From <b>${esc(o ? o.textContent : "Grand Central")}</b>${o && o.textContent !== "Grand Central" ? "" : " · tap 📍 Near me to start closer to you"}`;
+}
+
+// ---- "Where people went recently": places from everyone's saved trips (anonymous counts only).
+// Until there are enough, demo cards with real Wikipedia photos and descriptions, labeled "Demo".
+const hours = (m) => m >= 90 ? `${Math.round(m / 30) / 2} h` : `${m} min`;
+
+async function loadPopular() {
+  try {
+    const d = await api("/api/popular");
+    $("popNote").innerHTML = d.demo
+      ? `<span class="badge">DEMO</span> Real trips will appear here as people use TrailTrain. Tap a card to plan it.`
+      : "From trips TrailTrain users saved recently (anonymous). Tap a card to plan it.";
+    $("popular").innerHTML = d.places.map((p, i) => `<button class="popcard" type="button" data-pop="${i}">
+      ${p.photo ? `<img src="${safeHref(p.photo)}" alt="${esc(p.name)}" loading="lazy" />` : `<div class="noimg">🌲</div>`}
+      <div class="pb"><b>${esc(p.name)}</b>${p.town ? `<span class="muted">${esc(p.town)}</span>` : ""}
+        ${p.about ? `<span class="about">${esc(p.about)}</span>` : ""}
+        <span class="stat">${p.travelers ? `👥 ${p.travelers} traveler${p.travelers > 1 ? "s" : ""}` : `<span class="badge">DEMO</span>`}
+          ${p.stay_minutes ? ` · ⏱ ${p.stay_source === "reviews" ? "stayed" : p.stay_source === "planned" ? "planned" : "typical visit"} ~${hours(p.stay_minutes)}` : ""}</span></div></button>`).join("");
+    $("popular").querySelectorAll("[data-pop]").forEach((b) => b.onclick = () => {
+      if (SEARCH) return;
+      const p = d.places[+b.dataset.pop];
+      $("q").value = `A day at ${p.name}`;
+      runSearch(false);
+      $("status").scrollIntoView({ behavior: "smooth" });
+    });
+  } catch (e) { $("popularSec").classList.add("hidden"); }
+}
+
 loadStations();
 loadMemory();
+loadAccuracy();
+loadPopular();
 </script>
 </body>
 </html>

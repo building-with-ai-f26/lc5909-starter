@@ -96,6 +96,7 @@ class Feed:
             if self.service.get(r["service_id"]):
                 self.trips[r["trip_id"]] = {
                     "service": r["service_id"], "route": self.routes.get(r["route_id"], ""),
+                    "route_id": r["route_id"], "trip_id": r["trip_id"],
                     "headsign": r.get("trip_headsign", ""), "train": r.get("trip_short_name", ""), "stops": [],
                 }
         for r in _rows(z, "stop_times.txt"):
@@ -129,6 +130,7 @@ class Feed:
                 elif sid == b and dep is not None and drop:
                     out.append({
                         "train": t["train"], "line": t["route"], "headsign": t["headsign"],
+                        "route_id": t["route_id"], "trip_id": t["trip_id"],
                         "from": self.stops[a]["name"], "to": self.stops[b]["name"],
                         "dep": dep, "arr": arr_m,
                     })

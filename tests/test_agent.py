@@ -82,7 +82,8 @@ class StubbedWeb(unittest.TestCase):
     def setUp(self):
         self.t = make_transit()
         self._saved = {k: getattr(agent.places, k) for k in
-                       ("wikipedia", "wikidata_websites", "nominatim", "commons_photos", "website_loads", "weather")}
+                       ("wikipedia", "wikidata_websites", "nominatim", "commons_photos", "website_loads", "weather",
+                        "hours_lookup")}
         agent.places.wikipedia = lambda titles: {
             "Washburn Trail": dict(COLD_SPRING_TRAIL, title="Washburn Trail", summary="A trail.", wiki_url="https://en.wikipedia.org/wiki/x",
                                    wikidata="Q1", lead_file=None, infobox_website=None),
@@ -93,6 +94,9 @@ class StubbedWeb(unittest.TestCase):
         agent.places.nominatim = lambda name, town: None  # the made-up farm is not on the map
         agent.places.commons_photos = lambda lat, lon, lead=None: [{"url": "https://upload.wikimedia.org/a.jpg"}]
         agent.places.website_loads = lambda url: True
+        self._saved_alerts = agent.alerts.fetch
+        agent.alerts.fetch = lambda agency: []  # no network
+        agent.places.hours_lookup = lambda name, town, lat, lon: None  # no network
         agent.places.weather = lambda lat, lon, first, last: [
             dict(agent.places.describe_weather(71, -2, -8, 80), date=first.isoformat(), code=71, tmax_c=-2, tmin_c=-8,
                  rain_pct=80, sunrise="07:10", sunset="16:30")]
@@ -100,6 +104,7 @@ class StubbedWeb(unittest.TestCase):
     def tearDown(self):
         for k, v in self._saved.items():
             setattr(agent.places, k, v)
+        agent.alerts.fetch = self._saved_alerts
 
     def run_search(self, length="day"):
         suggest = lambda text, today, avoid=None: llm.normalize_search(AI_REPLY, today)
@@ -314,11 +319,137 @@ class WeatherTest(StubbedWeb):
         self.assertEqual(d(999, 10, 5, 0)["label"], "Unknown")
 
 
+class PlanAlertsTest(StubbedWeb):
+    def test_results_carry_matching_alerts(self):
+        agent.alerts.fetch = lambda agency: [{"id": "w", "type": "Planned work", "header": "Buses replace trains",
+                                              "detail": "", "severity": "warn", "routes": {"R"}, "trips": set(),
+                                              "stops": set(), "periods": [(0, 2 ** 40)]}]
+        x = self.run_search()["results"][0]
+        self.assertEqual([a["header"] for a in x["plan"]["alerts"]], ["Buses replace trains"])
+        self.assertIn("mta.info", x["plan"]["alerts_url"])
+
+
+class OpeningHoursTest(StubbedWeb):
+    """AI_REPLY's first two real places: Washburn Trail (key 0) and Beacon Riverfront (key 1); the trip is Wed Dec 9."""
+
+    def hours(self, text, length="day"):
+        agent.places.hours_lookup = lambda name, town, lat, lon: (
+            {"name": name, "opening_hours": text, "osm_url": "https://osm/x"} if name == "Washburn Trail" else None)
+        return self.run_search(length=length)
+
+    def test_closed_that_day_is_rejected(self):
+        r = self.hours("Sa,Su 09:00-17:00")
+        self.assertNotIn("Washburn Trail", [x["name"] for x in r["results"]])
+        reason = {x["name"]: x["reason"] for x in r["rejected"]}["Washburn Trail"]
+        self.assertIn("Closed on Wednesday Dec 9", reason)
+        self.assertIn("Sa,Su 09:00-17:00", reason)
+
+    def test_closing_before_arrival_is_rejected(self):
+        r = self.hours("Mo-Su 06:00-09:00")  # arrive ~09:30
+        self.assertIn("before you can get there", {x["name"]: x["reason"] for x in r["rejected"]}["Washburn Trail"])
+
+    def test_open_hours_are_shown(self):
+        x = self.hours("Mo-Su 09:00-17:00")["results"][0]
+        h = x["plan"]["hours"]
+        self.assertEqual((h["status"], h["text"], h["source"]), ("open", "09:00–17:00", "OpenStreetMap"))
+
+    def test_unknown_or_unreadable_hours_never_reject(self):
+        self.assertEqual(self.hours("by appointment")["results"][0]["plan"]["hours"]["status"], "unknown")
+        self.assertEqual(self.run_search()["results"][0]["plan"]["hours"]["status"], "unknown")
+
+    def test_overnight_needs_both_days_closed(self):
+        agent.places.hours_lookup = lambda name, town, lat, lon: (
+            {"name": name, "opening_hours": "Th 10:00-16:00", "osm_url": "u"} if name == "Beacon Riverfront" else None)
+        r = self.run_search(length="overnight")
+        beacon = next(x for x in r["results"] if x["name"] == "Beacon Riverfront")
+        self.assertEqual([d["status"] for d in beacon["plan"]["hours"]["days"]], ["closed", "open"])
+
+
+class HoursLookupTest(unittest.TestCase):
+    def setUp(self):
+        self._nom = agent.places.nominatim
+
+    def tearDown(self):
+        agent.places.nominatim = self._nom
+
+    def test_same_name_nearby_only(self):
+        hit = {"title": "Katonah Museum of Art", "lat": 41.2589, "lon": -73.6852, "osm_url": "https://osm/n/1",
+               "website": None, "opening_hours": "Tu-Sa 10:00-17:00"}
+        agent.places.nominatim = lambda name, town: hit
+        got = agent.places.hours_lookup("Katonah Museum of Art", "Katonah, NY", 41.2590, -73.6850)
+        self.assertEqual(got["opening_hours"], "Tu-Sa 10:00-17:00")
+        self.assertIsNone(agent.places.hours_lookup("Katonah Museum of Art", "X", 41.5, -73.9))   # too far
+        self.assertIsNone(agent.places.hours_lookup("Hudson River Museum", "Yonkers", 41.2589, -73.6852))  # other place
+        agent.places.nominatim = lambda name, town: dict(hit, opening_hours=None)
+        self.assertIsNone(agent.places.hours_lookup("Katonah Museum of Art", "Katonah, NY", 41.2590, -73.6850))
+
+    def test_names_match_loosely(self):
+        same = agent.places.same_place
+        self.assertTrue(same("Stone Barns", "Stone Barns Center for Food and Agriculture"))
+        self.assertTrue(same("Dia Beacon", "Dia:Beacon"))
+        self.assertFalse(same("Stone Barns", "McDonald's"))
+
+
 class ResolveTest(StubbedWeb):
     def test_places_past_the_lookup_limit_are_reported_not_dropped(self):
         cands = [{"name": f"Farm {i}", "wikipedia_title": None, "town": "X"} for i in range(agent.MAX_OSM_LOOKUPS + 2)]
         found, missing, skipped = agent.resolve(cands)
         self.assertEqual((len(found), len(missing), len(skipped)), (0, agent.MAX_OSM_LOOKUPS, 2))
+
+
+class CostTest(unittest.TestCase):
+    def test_train_fare_matches_mta_2026_off_peak_fares(self):
+        gct = (40.752998, -73.977056)
+        for (lat, lon), official in [((41.033, -73.775), 10.25), ((41.4153, -73.9581), 16.00), ((41.7066, -73.9380), 21.00)]:
+            est = agent.train_fare(agent.tr.km(*gct, lat, lon))
+            self.assertLessEqual(abs(est - official), 1.0, (lat, est, official))
+        self.assertEqual(agent.train_fare(1000), agent.FARE_MAX)
+        self.assertEqual(agent.train_fare(50) * 4 % 1, 0)  # quarters
+
+    def test_plan_cost_adds_taxi_both_ways(self):
+        t = make_transit()
+        walk = agent.plan_trip(t, DAY, "MNR:1", COLD_SPRING_TRAIL, 180, "07:30")["cost"]
+        self.assertEqual(walk["taxi_round_trip"], 0)
+        self.assertEqual(walk["total"], round(walk["train_one_way"] * 2))
+        taxi = agent.plan_trip(t, DAY, "MNR:1", MONTAUK_POINT, 120, "06:30")["cost"]
+        self.assertGreaterEqual(taxi["taxi_round_trip"], 2 * agent.TAXI_MIN)
+        self.assertTrue(walk["estimate"] and walk["calibrated"] and not taxi["calibrated"])
+
+
+class LatestDepartureTest(StubbedWeb):
+    def test_first_train_after_the_latest_departure_is_rejected(self):
+        p = agent.plan_trip(self.t, DAY, "MNR:1", COLD_SPRING_TRAIL, 180, "07:30", latest="07:45")
+        self.assertFalse(p["ok"])  # the first train is 08:00
+        self.assertIn("08:00", p["reason"])
+        self.assertIn("07:45", p["reason"])
+        self.assertTrue(agent.plan_trip(self.t, DAY, "MNR:1", COLD_SPRING_TRAIL, 180, "07:30", latest="08:00")["ok"])
+
+    def test_an_early_latest_departure_starts_the_search_earlier(self):
+        reply = AI_REPLY.replace('"7:30am"', "null")
+        suggest = lambda text, today, avoid=None: llm.normalize_search(reply, today)
+        r = agent.search("x", "MNR:1", self.t, now=datetime(2026, 12, 6, 10, 0), suggest=suggest, length="day",
+                         latest="07:15")
+        self.assertEqual((r["earliest_departure"], r["latest_departure"]), (agent.EARLIEST_POSSIBLE, "07:15"))
+        self.assertEqual(r["results"], [])  # no train leaves by 07:15 in the fixture
+        self.assertTrue(any("latest departure" in x["reason"] for x in r["rejected"]))
+
+
+class StreamEventsTest(StubbedWeb):
+    def test_events_come_in_order_and_match_the_answer(self):
+        events = []
+        suggest = lambda text, today, avoid=None: llm.normalize_search(AI_REPLY, today)
+        r = agent.search("hike", "MNR:1", self.t, now=datetime(2026, 12, 6, 10, 0), suggest=suggest, length="day",
+                         on_event=lambda kind, data: events.append((kind, data)))
+        kinds = [k for k, _ in events]
+        self.assertEqual(kinds[0], "status")
+        self.assertLess(kinds.index("meta"), kinds.index("result"))
+        meta = next(d for k, d in events if k == "meta")
+        self.assertEqual((meta["date"], meta["theme"]), ("2026-12-09", "Hike and views"))
+        self.assertNotIn("results", meta)
+        streamed = [d for k, d in events if k == "result"]
+        self.assertEqual([d["result"]["name"] for d in sorted(streamed, key=lambda d: d["rank"])],
+                         [x["name"] for x in r["results"]])
+        self.assertTrue(any("Checking" in d for k, d in events if k == "status"))
 
 
 class AccessTest(unittest.TestCase):

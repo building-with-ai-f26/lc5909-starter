@@ -127,6 +127,7 @@ def nominatim(name, town):
         "title": r.get("name") or name, "lat": float(r["lat"]), "lon": float(r["lon"]),
         "osm_url": f"https://www.openstreetmap.org/{r['osm_type']}/{r['osm_id']}",
         "website": site if site and safe_url(site) else None,
+        "opening_hours": (tags.get("opening_hours") or "")[:255] or None,
     }
 
 
@@ -270,3 +271,37 @@ def weather(lat, lon, first, last):
                          tmax_c=round(tmax), tmin_c=round(tmin) if tmin is not None else None,
                          rain_pct=rain, sunrise=(d["sunrise"][i] or "")[11:16], sunset=(d["sunset"][i] or "")[11:16]))
     return days
+
+
+# ---- Opening hours from OpenStreetMap, through Nominatim's extratags (same 1 request/second limit).
+# (The Overpass API was tried first, but its public servers often time out or return 502.)
+HOURS_MAX_KM = 1.0
+_STOP_WORDS = {"the", "and", "of", "at", "for", "center", "centre", "state", "park", "museum", "farm", "&"}
+
+
+def _words(name):
+    return {w for w in re.findall(r"[a-z0-9]+", (name or "").lower()) if w not in _STOP_WORDS} or \
+        set(re.findall(r"[a-z0-9]+", (name or "").lower()))
+
+
+def same_place(a, b):
+    """Loose name match: one name's key words contained in the other's ("Stone Barns" ~ "Stone Barns Center")."""
+    wa, wb = _words(a), _words(b)
+    return bool(wa and wb) and (wa <= wb or wb <= wa or len(wa & wb) / len(wa | wb) >= 0.6)
+
+
+def hours_lookup(name, town, lat, lon):
+    """{"name", "opening_hours", "osm_url"} if OpenStreetMap has hours for this place (same name, within 1 km)."""
+    o = nominatim(name, town)
+    if not o or not o.get("opening_hours") or not same_place(name, o["title"]):
+        return None
+    if _km(lat, lon, o["lat"], o["lon"]) > HOURS_MAX_KM:
+        return None
+    return {"name": o["title"], "opening_hours": o["opening_hours"], "osm_url": o["osm_url"]}
+
+
+def _km(lat1, lon1, lat2, lon2):
+    import math
+    r = math.pi / 180
+    a = math.sin((lat2 - lat1) * r / 2) ** 2 + math.cos(lat1 * r) * math.cos(lat2 * r) * math.sin((lon2 - lon1) * r / 2) ** 2
+    return 12742 * math.asin(math.sqrt(a))

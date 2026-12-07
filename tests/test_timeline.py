@@ -38,6 +38,9 @@ class EditableTimelineTest(unittest.TestCase):
     def test_waiting_for_the_train(self):
         self.assertIn("all checks pass", self.run_node("wait_check.js"))
 
+    def test_streamed_search_reader(self):
+        self.assertIn("all checks pass", self.run_node("stream_check.js"))
+
 
 def make_plans():
     """Plans built from the fake timetable: a day trip to Cold Spring and one night near Beacon."""
