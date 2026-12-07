@@ -249,6 +249,42 @@ class StayTest(StubbedWeb):
         self.assertTrue(out["search_url"])
 
 
+class MorePlacesTest(StubbedWeb):
+    """'Show different places': names already shown go to the AI as places to avoid, and never come back."""
+
+    def test_shown_places_are_avoided_and_filtered(self):
+        asked = []
+
+        def suggest(text, today, avoid=None):
+            asked.append(avoid)
+            return llm.normalize_search(AI_REPLY, today)  # a stubborn AI that repeats itself
+        r = agent.search("hike", "MNR:1", self.t, now=datetime(2026, 12, 6, 10, 0), suggest=suggest, length="day",
+                         exclude=["Washburn Trail"], may_retry=lambda: False)
+        self.assertEqual([a["name"] for a in asked[0]], ["Washburn Trail"])
+        self.assertIn("different places", asked[0][0]["reason"])
+        self.assertNotIn("Washburn Trail", [x["name"] for x in r["results"] + r["rejected"]])
+        self.assertTrue(r["more"])
+
+    def test_no_new_ideas_says_so(self):
+        suggest = lambda text, today, avoid=None: llm.normalize_search(AI_REPLY, today)
+        r = agent.search("hike", "MNR:1", self.t, now=datetime(2026, 12, 6, 10, 0), suggest=suggest, length="day",
+                         exclude=["Washburn Trail", "Made Up Goat Farm", "Beacon Riverfront"])
+        self.assertEqual(r["results"], [])
+        self.assertTrue(any("no new ideas" in n for n in r["notes"]))
+
+    def test_fallback_also_avoids_shown_places(self):
+        asked = []
+        replies = [FAILING_REPLY, AI_REPLY]
+
+        def suggest(text, today, avoid=None):
+            asked.append([a["name"] for a in avoid or []])
+            return llm.normalize_search(replies[len(asked) - 1], today)
+        agent.search("hike", "MNR:1", self.t, now=datetime(2026, 12, 6, 10, 0), suggest=suggest, length="day",
+                     exclude=["Old Favorite"])
+        self.assertIn("Old Favorite", asked[1])
+        self.assertIn("Beacon Riverfront", asked[1])
+
+
 class ResolveTest(StubbedWeb):
     def test_places_past_the_lookup_limit_are_reported_not_dropped(self):
         cands = [{"name": f"Farm {i}", "wikipedia_title": None, "town": "X"} for i in range(agent.MAX_OSM_LOOKUPS + 2)]

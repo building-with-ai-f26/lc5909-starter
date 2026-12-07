@@ -23,6 +23,7 @@ API_URL = "https://openrouter.ai/api/v1/chat/completions"
 DEFAULT_MODEL = "anthropic/claude-haiku-5.5"
 TIME_RE = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
 MAX_CANDIDATES = 8
+MAX_AVOID = 50
 
 
 class LLMError(Exception):
@@ -92,11 +93,11 @@ def build_prompt(today):
 
 
 def retry_message(text, avoid):
-    """The user's text plus what already failed, for the one fallback call."""
-    failed = "\n".join(f"- {a['name']}: {a['reason']}" for a in avoid[:MAX_CANDIDATES * 2])
-    return (f"{text}\n\n[Planner note, not from the user] These places were already checked and cannot be used:\n"
+    """The user's text plus places not to suggest again (already shown, or failed the checks)."""
+    failed = "\n".join(f"- {a['name']}: {a['reason']}" for a in avoid[:MAX_AVOID])
+    return (f"{text}\n\n[Planner note, not from the user] Do not suggest these places again:\n"
             f"{failed}\nSuggest {MAX_CANDIDATES} DIFFERENT real places that match the same wish and are close to "
-            "a Metro-North or LIRR station, near enough to NYC for a day trip. Keep the same date.")
+            "a Metro-North or LIRR station. Keep the same date and trip length.")
 
 
 def call_openrouter(text, today, timeout=40):
