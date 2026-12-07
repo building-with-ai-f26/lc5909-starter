@@ -65,6 +65,12 @@
     details.sec > summary::after { content:"▸"; margin-left:auto; color:var(--muted); }
     details.sec[open] > summary::after { content:"▾"; }
     details.sec .secbody { padding:0 14px 12px; }
+    .trip { display:flex; flex-wrap:wrap; gap:6px; align-items:center; justify-content:space-between; background:#fff; border:1px solid var(--border); border-radius:10px; padding:8px 12px; margin:6px 0; font-size:14px; }
+    .q { margin:12px 0; }
+    .q .opts { display:flex; flex-wrap:wrap; gap:6px; margin-top:6px; }
+    .q .opts button { background:#fff; border:1px solid var(--border); border-radius:999px; padding:6px 12px; min-height:36px; cursor:pointer; color:var(--text); font-size:13px; }
+    .q .opts button.on { background:var(--accent); border-color:var(--accent); color:#fff; }
+    .rev { border-top:1px solid var(--border); padding:8px 0; font-size:14px; }
     img.hero { width:100%; max-height:260px; object-fit:cover; border-radius:14px; margin-top:12px; display:block; }
     p.howto { background:#fff; border:1px solid var(--border); border-radius:12px; padding:10px 14px; line-height:1.6; }
     .themes { display:grid; grid-template-columns:repeat(auto-fill, minmax(150px, 1fr)); gap:8px; margin-top:6px; }
@@ -164,6 +170,8 @@
     <div class="muted" style="font-size:13px;margin-top:12px">Not sure? Browse a theme:</div>
     <div class="themes" id="themes"></div>
     <p class="muted" id="loc-msg" style="margin:8px 0 0"></p>
+    <p id="accuracy" class="muted hidden" style="font-size:13px;margin:10px 0 0"></p>
+    <div id="tripsBox" class="hidden" style="margin-top:10px"><div class="muted" style="font-size:13px">Your trips</div><div id="trips"></div></div>
     <div id="memory" class="hidden" style="margin-top:10px">
       <div class="muted" style="font-size:13px">Your recent searches</div>
       <div class="examples" id="recent"></div>
@@ -174,6 +182,7 @@
   <div id="status" class="status"></div>
   <div id="results"></div>
   <div id="detail" class="detail hidden"></div>
+  <div id="review" class="detail hidden"></div>
 </div>
 
 <script>
@@ -443,6 +452,7 @@ function openPlan(i) {
     </div>
     <p class="howto">🚆 <b>Go:</b> ${legsOut} (arrive ${esc(p.outbound.arr)}) · ${ICON[p.access.mode]} ${p.access.mode === "walk" ? "walk" : "taxi"} ${p.access.minutes} min<br>
       🏠 <b>Back:</b> ${esc(p.recommended_return.dep)} from ${esc(p.station.name)} → ${esc(p.start.name)} ${esc(p.recommended_return.arr)}${p.cost ? ` · 💵 ≈ $${p.cost.total} round trip (est.)` : ""}</p>
+    ${MEM.on ? `<p><button class="btn" id="going" type="button">✓ I'm going on this trip</button> <span class="muted" id="goingMsg">Saves it to “Your trips” so you can review it afterwards.</span></p>` : ""}
     ${warn.map((a) => `<p class="note warn">⚠ <b>${esc(a.type)}:</b> ${esc(a.header)}</p>`).join("")}
     ${p.start_note ? `<p class="note">${esc(p.start_note)}</p>` : ""}
     <h3 style="margin-bottom:4px">${p.nights ? "Your trip" : "Your day"}</h3>
@@ -463,6 +473,7 @@ function openPlan(i) {
       <div id="map"></div><p class="muted">Map © OpenStreetMap contributors</p>
       ${photos ? `<div class="gallery">${photos}</div><p class="muted">Photos: Wikimedia Commons, taken near this place (date = when the photo was taken).</p>` : `<p class="muted">No Wikimedia Commons photos found near this place.</p>`}`)}
     ${p.nights ? sec("secStay", "🛏 Where to stay", (x.stay_checked || {}).verified ? esc(x.stay_checked.name) : "not verified", stayBox(x)) : ""}
+    ${sec("secRev", "⭐ Traveler reviews", "loading…", `<div id="revBody" class="muted">Loading…</div>`)}
     ${sec("secTake", "📥 Take it with you", "calendar alarms · offline copy", `
       <div class="links">
         <button class="btn" id="dlIcs" type="button">📅 Add train alarms to my calendar</button>
@@ -478,6 +489,8 @@ function openPlan(i) {
         <a class="btn ghost" href="${safeHref(osmDir)}" target="_blank" rel="noopener">Station → place directions ↗</a>
       </div>
       <p class="muted">${pl.website ? `Website found on: ${esc(pl.website_source)}. ` : "No official website could be verified. "}Place found on ${esc(pl.found_on)}. Train times: ${esc(LAST.source)}.</p>`)}`;
+  loadPlaceReviews(x.name);
+  if ($("going")) $("going").onclick = () => saveTrip(x, p);
   // Leaflet can't size a map inside a closed section, so draw it when the section is opened.
   $("secMap").addEventListener("toggle", () => { if ($("secMap").open) drawMap(p, pl, x.name); });
   $("detail").classList.remove("hidden");
@@ -850,13 +863,14 @@ function drawMap(p, pl, name) {
 
 // ---- Memory: preferences and recent searches live in Supabase, keyed by an anonymous ID in an HttpOnly
 // cookie set by the server. Nothing is kept in localStorage. If memory is off, the page works the same.
-const MEM = { on: false, prefs: {}, ready: false, timer: null, recent: [] };
+const MEM = { on: false, prefs: {}, ready: false, timer: null, recent: [], trips: [] };
 
 async function loadMemory() {
   try {
     const m = await api("/api/me");
     MEM.on = m.memory; MEM.prefs = m.prefs || {};
     MEM.recent = m.searches || []; renderRecent(MEM.recent);
+    MEM.trips = m.trips || []; renderTrips();
   } catch (e) { MEM.on = false; }
   MEM.ready = true; applyPrefs();
 }
@@ -894,12 +908,113 @@ $("length").addEventListener("change", savePrefs);
 $("forget").onclick = async () => {
   if (!confirm("Delete your saved preferences and search history? This can't be undone.")) return;
   try { await api("/api/forget", {}); } catch (e) {}
-  MEM.prefs = {}; MEM.recent = []; renderRecent([]); $("memory").classList.add("hidden"); MEM.on = false;
+  MEM.prefs = {}; MEM.recent = []; renderRecent([]); MEM.trips = []; renderTrips(); $("memory").classList.add("hidden"); MEM.on = false;
   $("loc-msg").textContent = "Done: your saved preferences and searches were deleted.";
 };
 
+// ---- Trips and reviews (prototype). "I'm going" saves a plan; afterwards the traveler says what TrailTrain got
+// right (trains, opening hours, time to leave, cost) and can share the review publicly, without any name.
+const QUESTIONS = [
+  { key: "trains", q: "Did the trains run as planned?", opts: [["as_planned", "As planned"], ["late", "Late"], ["missed", "I missed one"], ["cancelled", "Cancelled"]] },
+  { key: "open", q: "Was the place open as shown?", opts: [["open", "Yes"], ["closed", "It was closed"], ["different_hours", "Different hours"], ["not_checked", "Didn't notice"]] },
+  { key: "leave_by", q: "Was the “leave by” time right?", opts: [["too_early", "Too early"], ["right", "About right"], ["too_tight", "Too tight"]] },
+  { key: "cost", q: "Was the cost estimate close?", opts: [["close", "Close"], ["higher", "It cost more"], ["lower", "It cost less"], ["not_sure", "Not sure"]] },
+  { key: "match", q: "Did the place match what you wanted?", stars: true },
+  { key: "overall", q: "Overall, how was the trip with TrailTrain?", stars: true },
+];
+const LABEL = Object.fromEntries(QUESTIONS.filter((q) => q.opts).flatMap((q) => q.opts.map(([v, l]) => [q.key + ":" + v, l])));
+const stars = (n) => "★".repeat(n) + "☆".repeat(5 - n);
+
+async function saveTrip(x, p) {
+  const r = retime(p, EDIT.acts);
+  const plan = { place_name: x.name, town: x.town, trip_date: p.date, station: p.station.name, train_out: p.outbound.dep,
+    leave_by: p.latest_leave, train_home: r.train.dep, hours: (p.hours && p.hours.text) || "not verified",
+    cost_total: p.cost ? p.cost.total : 0, nights: p.nights };
+  $("going").disabled = true;
+  try {
+    const res = await api("/api/my-trips", { plan });
+    MEM.trips = [{ id: res.id, place_name: x.name, trip_date: p.date, plan, reviewed: false }, ...MEM.trips].slice(0, 10);
+    renderTrips();
+    $("goingMsg").textContent = "Saved to “Your trips”. After the trip, tell us what TrailTrain got right.";
+  } catch (e) { $("going").disabled = false; $("goingMsg").textContent = e.message; }
+}
+
+function renderTrips() {
+  const list = MEM.trips || [];
+  $("tripsBox").classList.toggle("hidden", !MEM.on || !list.length);
+  const today = new Date().toISOString().slice(0, 10);
+  $("trips").innerHTML = list.map((t, i) => `<div class="trip"><span>${t.trip_date < today && !t.reviewed ? "🔔 " : ""}<b>${esc(t.place_name)}</b> <span class="muted">${esc(t.trip_date)}</span></span>
+    ${t.reviewed ? `<span class="muted">Reviewed ✓</span> <button class="ghost" type="button" data-rev="${i}" style="min-height:30px;padding:2px 10px">Edit review</button>`
+      : `<button class="ghost" type="button" data-rev="${i}" style="min-height:30px;padding:2px 10px">${t.trip_date < today ? "How was it? Review" : "Review (demo: any time)"}</button>`}</div>`).join("");
+  $("trips").querySelectorAll("[data-rev]").forEach((b) => b.onclick = () => openReview(list[+b.dataset.rev]));
+}
+
+function openReview(t) {
+  const ans = {};
+  const pl = t.plan || {};
+  $("review").innerHTML = `<button class="ghost" id="revBack" type="button">← Back</button>
+    <h2 style="margin-top:14px">How was ${esc(t.place_name)}?</h2>
+    <p class="muted">${esc(t.trip_date)}${pl.station ? " · train " + esc(pl.train_out || "") + " to " + esc(pl.station) : ""}${pl.leave_by ? " · leave by " + esc(pl.leave_by) : ""}${pl.cost_total ? " · est. $" + esc(pl.cost_total) : ""}. Your answers show how accurate TrailTrain’s plans are.</p>
+    ${QUESTIONS.map((q) => `<div class="q"><b>${esc(q.q)}</b><div class="opts" data-q="${q.key}">${q.stars
+      ? [1, 2, 3, 4, 5].map((n) => `<button type="button" data-v="${n}" aria-label="${n} stars">${"★".repeat(n)}</button>`).join("")
+      : q.opts.map(([v, l]) => `<button type="button" data-v="${v}">${esc(l)}</button>`).join("")}</div></div>`).join("")}
+    <div class="q"><b>Anything else?</b> <span class="muted">(optional)</span><br><textarea id="revText" rows="3" maxlength="1000" style="width:100%;margin-top:6px" placeholder="What was great, what was off?"></textarea></div>
+    <label class="q" style="display:flex;gap:8px;align-items:flex-start"><input type="checkbox" id="revPublic" /> <span>Share this review publicly, without any name. Other people who look at ${esc(t.place_name)} will see your answers, stars, words and the month of your trip.</span></label>
+    <p><button class="btn" id="revSend" type="button">Send review</button> <span id="revMsg" class="muted"></span></p>`;
+  $("review").querySelectorAll(".opts").forEach((g) => g.querySelectorAll("button").forEach((b) => b.onclick = () => {
+    g.querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b));
+    ans[g.dataset.q] = /^\d$/.test(b.dataset.v) ? +b.dataset.v : b.dataset.v;
+  }));
+  $("revBack").onclick = () => { $("review").classList.add("hidden"); };
+  $("revSend").onclick = async () => {
+    if (QUESTIONS.some((q) => ans[q.key] === undefined)) { $("revMsg").textContent = "Please answer every question."; return; }
+    const review = { answers: { trains: ans.trains, open: ans.open, leave_by: ans.leave_by, cost: ans.cost },
+      match: ans.match, overall: ans.overall, text: $("revText").value, public: $("revPublic").checked };
+    $("revSend").disabled = true;
+    try {
+      const res = await api("/api/reviews", { trip_id: t.id, review });
+      t.reviewed = true; renderTrips(); loadAccuracy();
+      $("revMsg").textContent = res.public ? "Thanks! Your review is now public." : "Thanks! Saved privately.";
+    } catch (e) { $("revSend").disabled = false; $("revMsg").textContent = e.message; }
+  };
+  $("detail").classList.add("hidden");
+  $("review").classList.remove("hidden");
+  $("review").scrollIntoView({ behavior: "smooth" });
+}
+
+function statsLine(s) {
+  const parts = [["trains_as_planned", "trains as planned"], ["open_as_shown", "open as shown"], ["leave_by_right", "“leave by” right"], ["cost_close", "cost close"]]
+    .filter(([k]) => s[k] != null).map(([k, l]) => `${s[k]}% ${l}`);
+  return `${parts.join(" · ")} · ${stars(Math.round(s.avg_overall))} ${s.avg_overall}`;
+}
+
+async function loadPlaceReviews(name) {
+  try {
+    const d = await api("/api/reviews?place=" + encodeURIComponent(name));
+    const s = d.stats, sum = $("secRev") && $("secRev").querySelector("summary .muted");
+    if (sum) sum.textContent = s.reviews ? `${s.reviews} review${s.reviews > 1 ? "s" : ""} · ★ ${s.avg_overall}` : "no reviews yet";
+    if (!$("revBody")) return;
+    $("revBody").innerHTML = !s.reviews ? "No public reviews yet. Going? Tap “I'm going”, then review it after your trip." :
+      `<p><b>From ${s.reviews} traveler${s.reviews > 1 ? "s" : ""}:</b> ${statsLine(s)}</p>` + d.reviews.map((r) => `<div class="rev">
+        ${stars(r.overall)} <span class="muted">${esc(r.month)} · matched the wish ${r.match}/5</span><br>
+        <span class="muted">${["trains", "open", "leave_by", "cost"].map((k) => esc(LABEL[k + ":" + r.answers[k]] || "")).join(" · ")}</span>
+        ${r.text ? `<div>“${esc(r.text)}”</div>` : ""}</div>`).join("")
+      + `<p class="muted" style="font-size:12px">Prototype: reviews are anonymous and not moderated yet.</p>`;
+  } catch (e) { if ($("revBody")) $("revBody").textContent = "Reviews are unavailable right now."; }
+}
+
+async function loadAccuracy() {
+  try {
+    const s = await api("/api/stats");
+    if (!s.reviews) return;
+    $("accuracy").innerHTML = `📊 How accurate is TrailTrain? From ${s.reviews} traveler review${s.reviews > 1 ? "s" : ""}: ${statsLine(s)}`;
+    $("accuracy").classList.remove("hidden");
+  } catch (e) {}
+}
+
 loadStations();
 loadMemory();
+loadAccuracy();
 </script>
 </body>
 </html>
