@@ -98,7 +98,10 @@ ANSWERS = {
     "leave_by": ("too_early", "right", "too_tight"),
     "cost": ("close", "higher", "lower", "not_sure"),
 }
-PLAN_KEYS = ("place_name", "town", "trip_date", "station", "train_out", "leave_by", "train_home", "hours", "cost_total", "nights")
+PLAN_KEYS = ("place_name", "town", "trip_date", "station", "train_out", "leave_by", "train_home", "hours", "cost_total", "nights",
+             "about", "photo", "lat", "lon", "visit_minutes")
+OPTIONAL_ANSWERS = {"stay": {"under_1h": 45, "1_2h": 90, "2_4h": 180, "4h_plus": 300}}  # "How long did you stay?"
+PHOTO_PREFIXES = ("https://upload.wikimedia.org/", "https://thumb.wikimedia.org/")  # Wikimedia Commons only
 
 
 def place_key(name):
@@ -116,6 +119,16 @@ def clean_trip(raw):
             continue
         if isinstance(v, (int, float)) and k in ("cost_total", "nights"):
             out[k] = max(0, min(int(v), 10000))
+        elif isinstance(v, (int, float)) and k == "visit_minutes":
+            out[k] = max(30, min(int(v), 720))
+        elif isinstance(v, (int, float)) and k in ("lat", "lon"):
+            if (k == "lat" and 39 <= v <= 43) or (k == "lon" and -76 <= v <= -71):  # around New York only
+                out[k] = round(float(v), 5)
+        elif k == "photo":
+            if isinstance(v, str) and v.startswith(PHOTO_PREFIXES) and len(v) <= 400 and '"' not in v:
+                out[k] = v
+        elif k == "about" and isinstance(v, str) and v.strip():
+            out[k] = v.strip()[:200]
         elif isinstance(v, str) and v.strip():
             out[k] = v.strip()[:120]
     name, day = out.get("place_name"), out.get("trip_date", "")
@@ -145,7 +158,13 @@ def clean_review(raw):
     text = raw.get("text") or ""
     if not isinstance(text, str):
         return None
-    return {"answers": {k: answers[k] for k in ANSWERS}, "match": stars[0], "overall": stars[1],
+    kept = {k: answers[k] for k in ANSWERS}
+    for k, allowed in OPTIONAL_ANSWERS.items():
+        if k in answers:
+            if answers[k] not in allowed:
+                return None
+            kept[k] = answers[k]
+    return {"answers": kept, "match": stars[0], "overall": stars[1],
             "text": text.strip()[:1000], "public": raw.get("public") is True}
 
 
@@ -188,6 +207,35 @@ def stats(rows):
             "cost_close": share("cost", "close", skip=("not_sure",)),
             "avg_overall": round(sum(r["overall"] for r in rows) / n, 1),
             "avg_match": round(sum(r["match"] for r in rows) / n, 1)}
+
+
+def popular(limit=6, scan=500):
+    """Where people went recently: saved trips grouped by place. Only counts and averages, never who went.
+    Stay = the average 'How long did you stay?' from reviews, else the planned visit length."""
+    rows = request("GET", "tt_trips", {"select": "place_key,place_name,plan,created_at,tt_reviews(answers)",
+                                       "order": "created_at.desc", "limit": str(scan)}) or []
+    places = {}
+    for r in rows:
+        p = places.setdefault(r["place_key"], {"name": r["place_name"], "trips": 0, "stays": [], "planned": [],
+                                               "about": None, "photo": None, "town": None, "last": r["created_at"]})
+        p["trips"] += 1
+        plan = r.get("plan") or {}
+        for k in ("about", "photo", "town"):
+            p[k] = p[k] or plan.get(k)
+        if plan.get("visit_minutes"):
+            p["planned"].append(plan["visit_minutes"])
+        for rev in r.get("tt_reviews") or []:
+            stay = OPTIONAL_ANSWERS["stay"].get((rev.get("answers") or {}).get("stay"))
+            if stay:
+                p["stays"].append(stay)
+    out = []
+    for p in places.values():
+        mins = p["stays"] or p["planned"]
+        out.append({"name": p["name"], "town": p["town"], "about": p["about"], "photo": p["photo"], "travelers": p["trips"],
+                    "stay_minutes": round(sum(mins) / len(mins)) if mins else None,
+                    "stay_source": "reviews" if p["stays"] else ("planned" if p["planned"] else None), "last": p["last"]})
+    out.sort(key=lambda x: (x["travelers"], x["last"]), reverse=True)  # most travelers, then most recent
+    return out[:limit]
 
 
 def all_review_answers(limit=1000):
