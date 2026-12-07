@@ -309,7 +309,7 @@ function openPlan(i) {
   $("detail").scrollIntoView({ behavior: "smooth" });
   EDIT = { p, orig: p.timeline.filter((s) => s.kind === "activity").map((s, k) => ({ id: k, title: s.title, minutes: s.minutes, day: s.day || 1 })) };
   EDIT.acts = EDIT.orig.map((a) => ({ ...a }));
-  $("resetTl").onclick = () => { EDIT.acts = EDIT.orig.map((a) => ({ ...a })); renderTimeline(); };
+  $("resetTl").onclick = () => { EDIT.acts = EDIT.orig.map((a) => ({ ...a })); renderTimeline(); edited("reset"); };
   renderTimeline();
   drawMap(p, pl, x.name);
 }
@@ -351,8 +351,15 @@ function fitMessage(p, r) {
   return `<div class="fit ${r.fit}">${msg}${day1}</div>`;
 }
 
+// PostHog: what kind of edit and whether the day still fits. Never the activity names or times.
+function edited(action) {
+  EDIT.edits = (EDIT.edits || 0) + 1;
+  track("edited_plan", { action, fit: EDIT.fit, nights: EDIT.p.nights, edits: EDIT.edits });
+}
+
 function renderTimeline() {
   const p = EDIT.p, r = retime(p, EDIT.acts);
+  EDIT.fit = r.fit;
   const seq = seqOf(), pos = (id) => seq.indexOf(id);
   $("fit").innerHTML = fitMessage(p, r);
   $("tl").innerHTML = r.steps.map((s, k) => {
@@ -374,8 +381,8 @@ function renderTimeline() {
     const id = +b.closest("li").dataset.act, a = EDIT.acts.find((x) => x.id === id), sq = seqOf(), i = sq.indexOf(id);
     if (b.dataset.do === "less") a.minutes = Math.max(15, a.minutes - 15);
     else if (b.dataset.do === "more") a.minutes = Math.min(300, a.minutes + 15);
-    else { const j = b.dataset.do === "up" ? i - 1 : i + 1; [sq[i], sq[j]] = [sq[j], sq[i]]; return applySeq(sq); }
-    renderTimeline();
+    else { const j = b.dataset.do === "up" ? i - 1 : i + 1; [sq[i], sq[j]] = [sq[j], sq[i]]; applySeq(sq); return edited("move"); }
+    renderTimeline(); edited(b.dataset.do === "less" ? "shorter" : "longer");
   });
   $("tl").querySelectorAll(".handle").forEach(bindDrag);
 }
@@ -398,6 +405,7 @@ function bindDrag(h) {
   h.addEventListener("pointerdown", (e) => {
     const ol = $("tl"), li = h.closest("li");
     e.preventDefault(); h.setPointerCapture(e.pointerId); li.classList.add("dragging");
+    const before = seqOf().join();
     const move = (ev) => {
       const items = [...ol.querySelectorAll("li[data-act], li[data-stay]")].filter((n) => n !== li);
       if (!items.length) return;
@@ -407,6 +415,7 @@ function bindDrag(h) {
     const up = () => {
       h.removeEventListener("pointermove", move); h.removeEventListener("pointerup", up); h.removeEventListener("pointercancel", up);
       applySeq([...ol.querySelectorAll("li[data-act], li[data-stay]")].map((n) => n.dataset.stay ? "STAY" : +n.dataset.act));
+      if (seqOf().join() !== before) edited("drag");
     };
     h.addEventListener("pointermove", move); h.addEventListener("pointerup", up); h.addEventListener("pointercancel", up);
   });
