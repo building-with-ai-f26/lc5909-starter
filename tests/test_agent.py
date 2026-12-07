@@ -416,6 +416,24 @@ class CostTest(unittest.TestCase):
         self.assertTrue(walk["estimate"] and walk["calibrated"] and not taxi["calibrated"])
 
 
+class LatestDepartureTest(StubbedWeb):
+    def test_first_train_after_the_latest_departure_is_rejected(self):
+        p = agent.plan_trip(self.t, DAY, "MNR:1", COLD_SPRING_TRAIL, 180, "07:30", latest="07:45")
+        self.assertFalse(p["ok"])  # the first train is 08:00
+        self.assertIn("08:00", p["reason"])
+        self.assertIn("07:45", p["reason"])
+        self.assertTrue(agent.plan_trip(self.t, DAY, "MNR:1", COLD_SPRING_TRAIL, 180, "07:30", latest="08:00")["ok"])
+
+    def test_an_early_latest_departure_starts_the_search_earlier(self):
+        reply = AI_REPLY.replace('"7:30am"', "null")
+        suggest = lambda text, today, avoid=None: llm.normalize_search(reply, today)
+        r = agent.search("x", "MNR:1", self.t, now=datetime(2026, 12, 6, 10, 0), suggest=suggest, length="day",
+                         latest="07:15")
+        self.assertEqual((r["earliest_departure"], r["latest_departure"]), (agent.EARLIEST_POSSIBLE, "07:15"))
+        self.assertEqual(r["results"], [])  # no train leaves by 07:15 in the fixture
+        self.assertTrue(any("latest departure" in x["reason"] for x in r["rejected"]))
+
+
 class AccessTest(unittest.TestCase):
     def test_walk_then_taxi(self):
         self.assertEqual(agent.access(1.0)["mode"], "walk")
