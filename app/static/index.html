@@ -117,7 +117,6 @@
       </select>
       <input id="date" type="date" aria-label="Date (optional)" title="Date (optional: you can also just say it)" />
       <button class="go" id="go" type="button">Plan my trip</button>
-      <button class="ghost hidden" id="stop" type="button" title="Stop this search and start over">■ Stop</button>
     </div>
     <div class="examples">
       <button class="chip" type="button">This Wednesday, a farm where I can feed animals</button>
@@ -182,20 +181,19 @@ $("locate").onclick = () => {
   }, () => { $("loc-msg").textContent = "Location not available. Pick your station from the list."; }, { timeout: 8000 });
 };
 document.querySelectorAll(".chip").forEach((c) => c.onclick = () => { $("q").value = c.textContent; $("q").focus(); });
-$("q").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); $("go").click(); } });
+$("q").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); if (!SEARCH) $("go").click(); } });
 
 const STEPS = ["Reading what you want…", "Finding real places that match…", "Checking each place on Wikipedia and OpenStreetMap…", "Checking trains there and back on the MTA timetable…", "Collecting photos and official websites…"];
 
-let SEARCH = null;  // the running search's AbortController, so Stop can cancel it
-
-$("stop").onclick = () => { if (SEARCH) SEARCH.abort(); };
+let SEARCH = null;  // the running search's AbortController: pressing the button again while it runs stops it
 
 $("go").onclick = async () => {
+  if (SEARCH) { SEARCH.abort(); return; }  // second press = stop
   const text = $("q").value.trim();
   if (!text) { $("q").focus(); return; }
-  const btn = $("go"); btn.disabled = true; btn.innerHTML = '<span class="spinner"></span> Planning…';
+  const btn = $("go"); btn.innerHTML = '<span class="spinner"></span> Planning… tap to stop';
+  btn.title = "Stop this search and start over";
   const ctrl = SEARCH = new AbortController(), started = Date.now();
-  $("stop").classList.remove("hidden");
   $("detail").classList.add("hidden"); $("results").innerHTML = "";
   let i = 0; $("status").innerHTML = `<p class="muted">${STEPS[0]}</p>`;
   const tick = setInterval(() => { i = Math.min(i + 1, STEPS.length - 1); $("status").innerHTML = `<p class="muted">${STEPS[i]}</p>`; }, 2500);
@@ -213,8 +211,8 @@ $("go").onclick = async () => {
       track("searched_trip", { ok: false, status: e.status || 0 });
     }
   } finally {
-    clearInterval(tick); btn.disabled = false; btn.textContent = "Plan my trip";
-    $("stop").classList.add("hidden"); if (SEARCH === ctrl) SEARCH = null;
+    clearInterval(tick); btn.textContent = "Plan my trip"; btn.title = "";
+    if (SEARCH === ctrl) SEARCH = null;
   }
 };
 
