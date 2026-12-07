@@ -327,6 +327,7 @@ function card(x, i) {
         <span class="tag">${esc(p.railroad)} · ${esc(p.station.name)}</span>
         <span class="tag">${ICON[p.access.mode]} ${p.access.minutes} min from station</span>
         ${wxTag(p)}
+        ${p.cost ? `<span class="tag" title="Estimate for one adult, off-peak">≈ $${p.cost.total} round trip (est.)</span>` : ""}
         ${(p.alerts || []).some((a) => a.severity === "warn") ? `<span class="tag warn">⚠ MTA alert</span>` : ""}
         ${p.nights ? `<span class="tag">🛏 1 night${p.auto_overnight ? " (too far for a day)" : ""}</span>` : ""}
         ${x.seasonal_note ? `<span class="tag warn">⚠ season</span>` : ""}
@@ -355,6 +356,7 @@ function openPlan(i) {
           <div class="t">${esc(p.latest_leave)}</div>
           <div class="muted">${p.access.mode === "walk" ? "walk" : "taxi"} ${p.access.minutes} min + 15 min spare, to catch the ${esc(p.last_two[0].dep)} train${p.last_two.length > 1 ? " (the second-to-last; the last one is your backup)" : " (the only one left)"}</div>
         </div>
+        ${costBox(p)}
         ${alertBox(p)}
         <div id="wx"></div>
         <h3>Trains home from ${esc(p.station.name)}${p.nights ? " on " + esc(p.return_label) : ""}</h3>
@@ -618,6 +620,14 @@ function sunsetOn(p, day) {
 
 // ---- Weather: real Open-Meteo forecast. Tap the panel to switch °F/°C; tabs switch days on 1-night trips.
 const temp = (c) => c == null ? "–" : UNIT === "F" ? Math.round(c * 9 / 5 + 32) : c;
+
+function costBox(p) {
+  const c = p.cost;
+  if (!c) return "";
+  return `<div class="note"><b>💵 About $${c.total} round trip</b> per adult <span class="tag">estimate</span><br>
+    Train: ≈ $${c.train_one_way.toFixed(2)} each way, off-peak${c.taxi_round_trip ? ` · Taxi: ≈ $${c.taxi_round_trip} there and back (before tip)` : " · Walk from the station: free"}${p.nights ? " · Place to stay not included" : ""}
+    <div class="muted" style="font-size:12px">${c.calibrated ? "Based on MTA’s 2026 Metro-North off-peak fares by distance" : "Rough estimate by distance (not yet checked against LIRR zone fares)"}. Weekday trains into NYC 6–10am or out of NYC 4–8pm cost more; buying on board costs more. <a href="${safeHref(c.fares_url)}" target="_blank" rel="noopener">Official fares ↗</a></div></div>`;
+}
 
 function alertBox(p) {
   const list = p.alerts || [];
