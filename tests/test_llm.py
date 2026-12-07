@@ -64,7 +64,17 @@ class NormalizeSearchTest(unittest.TestCase):
         raw = json.dumps({"follow_up": ["a?", "b?", "c?"], "candidates": [cand(name=f"P{i}") for i in range(20)]})
         out = llm.normalize_search(raw, TODAY)
         self.assertEqual(len(out["candidates"]), llm.MAX_CANDIDATES)
-        self.assertEqual(out["follow_up"], ["a?", "b?"])
+        self.assertEqual(out["follow_up"], [{"question": "a?", "options": []}, {"question": "b?", "options": []}])
+
+    def test_follow_up_options_are_cleaned(self):
+        raw = json.dumps({"follow_up": [
+            {"question": "Snow or lake?", "options": ["Snowy landscape", "Lakeside view", "Lakeside view", "", 7, "x" * 99, "Both"]},
+            {"options": ["no question"]}, 42]})
+        out = llm.normalize_search(raw, TODAY)
+        self.assertEqual(len(out["follow_up"]), 1)
+        f = out["follow_up"][0]
+        self.assertEqual(f["question"], "Snow or lake?")
+        self.assertEqual(f["options"], ["Snowy landscape", "Lakeside view", "x" * 40])  # deduped, max 3, max 40 chars
 
     def test_off_topic_suggests_nothing(self):
         out = llm.normalize_search(json.dumps({"off_topic": True, "candidates": [cand()]}), TODAY)
