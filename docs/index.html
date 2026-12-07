@@ -206,7 +206,18 @@
         <li>Plan page: photos, map, the day timeline, the last two trains home, and official links, each with its source</li>
       </ol>
       <p class="meta">Dec 6: the screenshots above show the earlier group version (invite link, join form, simulated delay). Those features were removed; group planning moves to phase 2.</p>
-      <p class="meta">Dec 7: the app is live on Render (link above). 2-minute video: <span class="todo">[TODO: video link]</span></p>
+      <h3>2-minute video</h3>
+      <div style="position:relative;padding-top:56.25%;margin-bottom:8px;">
+        <iframe src="https://drive.google.com/file/d/1FJBB5tY_7j7FPSy3lTgZQRTeQ4-dczqy/preview" title="TrailTrain 2-minute demo video" allow="autoplay; fullscreen" allowfullscreen loading="lazy" style="position:absolute;inset:0;width:100%;height:100%;border:1px solid var(--border);border-radius:8px;"></iframe>
+      </div>
+      <p class="meta">A silent screen recording of the live app (<a href="https://drive.google.com/file/d/1FJBB5tY_7j7FPSy3lTgZQRTeQ4-dczqy/view?usp=drive_link">open on Google Drive</a>). What it shows, in order:</p>
+      <ol>
+        <li>The home page: “Where people went recently” cards with what each place is and how long people stayed.</li>
+        <li>A few words typed in (“a farm where I can feed animals”) and <strong>Plan my trip</strong>: 2–3 photo cards appear one by one, each with the latest time to leave.</li>
+        <li>A plan page: map, day timeline, the last trains home from the MTA timetable, fare estimate and weather.</li>
+        <li>Dragging a timeline step to reorder the day, saving the trip, and browsing a theme.</li>
+      </ol>
+      <p class="meta">Dec 7: the app is live on Render (link above).</p>
     </section>
 
     <!-- LIVING PRD (Updated every week!) -->
@@ -442,7 +453,7 @@
           <li><strong>Keys:</strong> No key in browser code or in git; the only key in the page is PostHog’s public <code>phc_</code> project key. Checked Dec 7: a scan of the full git history for OpenRouter (<code>sk-or-v1-</code>) and Supabase (<code>sb_secret_</code>) keys found 0 matches, the live page contains 0, and <code>.env</code> is git-ignored.</li>
           <li><strong>Monitoring:</strong> Render build and runtime logs (below), and PostHog session replays of the live site.</li>
           <li><strong>Outside tester:</strong> A classmate used the live app and finished the whole workflow (search → plan page) without any help.</li>
-          <li><strong>2-Minute Video & Final Polish:</strong> <span class="todo">[TODO: video link]</span>. Final polish this week: the winter home page with “Where people went recently” cards and how many people went in the last 7 days.</li>
+          <li><strong>2-Minute Video & Final Polish:</strong> <a href="https://drive.google.com/file/d/1FJBB5tY_7j7FPSy3lTgZQRTeQ4-dczqy/view?usp=drive_link">video</a> (embedded at the top of this page). Final polish this week: the winter home page with “Where people went recently” cards and how many people went in the last 7 days.</li>
           <li><strong>Cost & time this week:</strong> $0.31 in OpenRouter calls (searches, evals and testing; Render, Supabase and PostHog on free tiers) · 10 hours</li>
         </ul>
         <div class="grid-2" style="margin:12px 0;">
