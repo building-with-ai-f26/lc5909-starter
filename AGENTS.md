@@ -28,7 +28,7 @@ docs/
   index.html           Product Page on GitHub Pages: pitch, living PRD, build log, PostHog snippet
   assets/              Screenshots used on the Product Page
 evals/                 10-case output-quality eval: RUBRIC.md, cases.json, run_eval.py, results-*.md
-tests/                 unittest suites for transit, agent, llm, security, and the editable timeline (timeline_check.js, needs Node.js; skipped without it). Fake GTFS in gtfs_fixture.py; no network
+tests/                 unittest suites for transit, agent, llm, security, the editable timeline and offline pack (timeline_check.js, offline_check.js; needs Node.js; skipped without it). Fake GTFS in gtfs_fixture.py; no network
 render.yaml            Render deploy config (free web service, no database)
 SECURITY.md            Security audit: checked, found, fixed, left
 journal/               Build journals (one file per build)
