@@ -93,6 +93,27 @@
     .fit.ok { background:var(--accent-soft); color:var(--accent); }
     .fit.later, .fit.last { background:var(--warn-soft); color:var(--warn); }
     .fit.miss { background:#fde2e1; color:#a32020; }
+    .fit .sun { margin-top:4px; color:#8a4b00; }
+    /* Weather mood: colors (and a gentle animation for rain and snow) follow the forecast */
+    .mood { position:relative; overflow:hidden; border-radius:14px; padding:14px 16px; margin:12px 0; border:1px solid var(--border); cursor:pointer; }
+    .mood > * { position:relative; z-index:1; }
+    .mood .big { font-size:40px; line-height:1; }
+    .mood .temp { font-size:26px; font-weight:800; }
+    .mood .row { display:flex; gap:14px; align-items:center; flex-wrap:wrap; }
+    .mood .tabs { display:flex; gap:6px; margin-top:10px; flex-wrap:wrap; }
+    .mood .tabs button { background:rgba(255,255,255,.7); border:1px solid var(--border); border-radius:999px; padding:4px 12px; min-height:32px; cursor:pointer; color:var(--text); font-size:13px; }
+    .mood .tabs button.on { background:var(--text); color:#fff; }
+    .mood-sunny { background:linear-gradient(135deg,#ffe7a3,#fff7e0); }
+    .mood-cloudy { background:linear-gradient(135deg,#dde3ea,#f4f6f9); }
+    .mood-fog { background:linear-gradient(135deg,#e3e3e3,#f6f6f6); }
+    .mood-rain { background:linear-gradient(135deg,#c9d8ea,#eaf0f7); }
+    .mood-snow { background:linear-gradient(135deg,#e6eef9,#ffffff); }
+    .mood-storm { background:linear-gradient(135deg,#b9bfcc,#e3e6ec); }
+    .mood-rain::after, .mood-snow::after { content:""; position:absolute; inset:-40px 0 0 0; pointer-events:none; opacity:.5; }
+    .mood-rain::after { background:repeating-linear-gradient(105deg, transparent 0 14px, rgba(60,100,160,.35) 14px 15px); animation:fall 1.1s linear infinite; }
+    .mood-snow::after { background-image:radial-gradient(#9fb4d6 1.5px, transparent 2px), radial-gradient(#9fb4d6 1px, transparent 1.5px); background-size:28px 28px, 17px 17px; animation:fall 6s linear infinite; }
+    @keyframes fall { to { transform:translateY(40px); } }
+    @media (prefers-reduced-motion: reduce) { .mood-rain::after, .mood-snow::after { animation:none; } }
     .staybox { border:1px solid var(--border); border-radius:12px; padding:10px 14px; margin:10px 0; background:#fff; }
     .search .bar select#length { flex:0 1 150px; }
     .links { display:flex; flex-wrap:wrap; gap:8px; margin-top:8px; }
@@ -137,7 +158,7 @@ const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const safeHref = (u) => (/^https?:\/\//i.test(u || "") ? esc(u) : "#");
 const track = (event, props) => { try { window.posthog && posthog.capture(event, props); } catch (e) {} };
-let STATIONS = [], LAST = null, map = null, EDIT = null;
+let STATIONS = [], LAST = null, map = null, EDIT = null, UNIT = "F", WXDAY = 0;
 
 async function api(path, body, signal) {
   const res = await fetch(path, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal } : {});
@@ -287,6 +308,7 @@ function card(x, i) {
       <div>
         <span class="tag">${esc(p.railroad)} · ${esc(p.station.name)}</span>
         <span class="tag">${ICON[p.access.mode]} ${p.access.minutes} min from station</span>
+        ${wxTag(p)}
         ${p.nights ? `<span class="tag">🛏 1 night${p.auto_overnight ? " (too far for a day)" : ""}</span>` : ""}
         ${x.seasonal_note ? `<span class="tag warn">⚠ season</span>` : ""}
       </div>
@@ -314,6 +336,7 @@ function openPlan(i) {
           <div class="t">${esc(p.latest_leave)}</div>
           <div class="muted">${p.access.mode === "walk" ? "walk" : "taxi"} ${p.access.minutes} min + 15 min spare, to catch the ${esc(p.last_two[0].dep)} train${p.last_two.length > 1 ? " (the second-to-last; the last one is your backup)" : " (the only one left)"}</div>
         </div>
+        <div id="wx"></div>
         <h3>Trains home from ${esc(p.station.name)}${p.nights ? " on " + esc(p.return_label) : ""}</h3>
         <p>Suggested: <b>${esc(p.recommended_return.dep)}</b> → ${esc(p.start.name)} ${esc(p.recommended_return.arr)}<br><span class="muted">Last two of the day:</span><br>${last2}</p>
         ${p.start_note ? `<p class="note">${esc(p.start_note)}</p>` : ""}
@@ -340,6 +363,7 @@ function openPlan(i) {
   $("detail").classList.remove("hidden");
   $("back").onclick = () => { $("detail").classList.add("hidden"); $("results").scrollIntoView({ behavior: "smooth" }); };
   $("detail").scrollIntoView({ behavior: "smooth" });
+  WXDAY = 0; renderWeather(p);
   EDIT = { p, orig: p.timeline.filter((s) => s.kind === "activity").map((s, k) => ({ id: k, title: s.title, minutes: s.minutes, day: s.day || 1 })) };
   EDIT.acts = EDIT.orig.map((a) => ({ ...a }));
   $("resetTl").onclick = () => { EDIT.acts = EDIT.orig.map((a) => ({ ...a })); renderTimeline(); edited("reset"); };
@@ -381,7 +405,49 @@ function fitMessage(p, r) {
     last: `⚠ Only the last train (${esc(r.train.dep)}) still works, so there is no backup. Shorten or move something.`,
     miss: `✕ Too long: activities end at ${hhmm(r.end)}, after the last train you can catch. Shorten, remove time, or move something${p.nights ? " to Day 1" : ""}.`,
   }[r.fit];
-  return `<div class="fit ${r.fit}">${msg}${day1}</div>`;
+  const lastDay = sunsetOn(p, p.nights ? p.return_date : p.date), firstDay = sunsetOn(p, p.date);
+  const dark = lastDay && r.end > lastDay.min ? `<div class="sun">🌇 Sunset is at ${esc(lastDay.time)}${p.nights ? " on Day 2" : ""}; your last activity ends at ${hhmm(r.end)}, after dark. Bring a headlamp or do outdoor parts earlier.</div>`
+    : p.nights && firstDay && r.day1End > firstDay.min ? `<div class="sun">🌇 Sunset on Day 1 is at ${esc(firstDay.time)}; Day 1 activities end at ${hhmm(r.day1End)}, after dark.</div>` : "";
+  return `<div class="fit ${r.fit}">${msg}${day1}${dark}</div>`;
+}
+
+function sunsetOn(p, day) {
+  const w = p.weather && p.weather.days.find((d) => d.date === day);
+  if (!w || !w.sunset) return null;
+  const [h, m] = w.sunset.split(":").map(Number);
+  return { time: w.sunset, min: h * 60 + m };
+}
+
+// ---- Weather: real Open-Meteo forecast. Tap the panel to switch °F/°C; tabs switch days on 1-night trips.
+const temp = (c) => c == null ? "–" : UNIT === "F" ? Math.round(c * 9 / 5 + 32) : c;
+
+function wxTag(p) {
+  const d = p.weather && p.weather.days[0];
+  return d ? `<span class="tag">${d.emoji} ${temp(d.tmax_c)}°/${temp(d.tmin_c)}°${UNIT} · ${d.rain_pct ?? 0}% rain</span>` : "";
+}
+
+function renderWeather(p) {
+  const w = p.weather || { days: [] }, el = $("wx");
+  if (!el) return;
+  if (!w.days.length) { el.innerHTML = `<div class="mood mood-cloudy"><b>Weather</b><div class="muted">No forecast yet for this date: forecasts reach about 16 days ahead. Check again closer to the trip.</div></div>`; return; }
+  const d = w.days[Math.min(WXDAY, w.days.length - 1)];
+  el.innerHTML = `<div class="mood mood-${esc(d.mood)}" role="button" tabindex="0" title="Tap to switch °F / °C">
+      <div class="row"><span class="big">${d.emoji}</span>
+        <div><div class="temp">${temp(d.tmax_c)}° <span class="muted" style="font-size:16px">/ ${temp(d.tmin_c)}°${UNIT}</span></div>
+        <div>${esc(d.label)} · ${d.rain_pct ?? 0}% chance of rain</div>
+        <div class="muted">🌅 ${esc(d.sunrise)} · 🌇 ${esc(d.sunset)}</div></div></div>
+      <ul style="margin:8px 0 0 18px;padding:0">${d.tips.map((t) => `<li>${esc(t)}</li>`).join("")}</ul>
+      <div class="tabs">${w.days.length > 1 ? w.days.map((x, k) => `<button type="button" data-day="${k}" class="${k === WXDAY ? "on" : ""}">Day ${k + 1}</button>`).join("") : ""}
+        <button type="button" data-unit="1">°${UNIT === "F" ? "C" : "F"}</button></div>
+      <div class="muted" style="font-size:12px;margin-top:6px">${esc(d.date)} · ${esc(w.source)}</div></div>`;
+  const box = el.querySelector(".mood");
+  const flip = () => { UNIT = UNIT === "F" ? "C" : "F"; renderWeather(p); };
+  box.onclick = (e) => {
+    const b = e.target.closest("button");
+    if (b && b.dataset.day) { WXDAY = +b.dataset.day; return renderWeather(p); }
+    flip();
+  };
+  box.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); flip(); } };
 }
 
 // PostHog: what kind of edit and whether the day still fits. Never the activity names or times.

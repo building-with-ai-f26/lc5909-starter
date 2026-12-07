@@ -27,6 +27,7 @@ class EditableTimelineTest(unittest.TestCase):
         c = {"name": "Trail", "visit_minutes": 180,
              "activities": [{"title": "A", "minutes": 120, "day": 1}, {"title": "B", "minutes": 60, "day": 1}]}
         day["timeline"] = agent.timeline(day, c, "GTFS")
+        day["weather"] = {"days": [{"date": day["date"], "sunset": "16:30"}], "source": "test"}
         night = agent.plan_trip(t, DAY, "MNR:1", {"lat": 41.56, "lon": -73.97}, 180, "07:30", nights=1)
         c2 = dict(c, activities=[{"title": "A", "minutes": 120, "day": 1}, {"title": "B", "minutes": 60, "day": 2}],
                   stay_checked={"name": "Inn", "source": "x"})

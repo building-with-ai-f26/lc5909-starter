@@ -123,7 +123,7 @@ def plan_trip(transit, day, origin_id, place, visit_minutes, earliest, nights=0,
             "recommended_return": _journey(rec),
             "last_two": [_journey(b) for b in back[-2:]],
             "travel_minutes": go["arr"] - go["dep"] + acc["minutes"],
-            "return_date": home_day.isoformat(), "return_label": home_day.strftime("%a %b %-d"),
+            "date": day.isoformat(), "return_date": home_day.isoformat(), "return_label": home_day.strftime("%a %b %-d"),
             # minute values the page needs to re-time the day when the user reorders or resizes activities
             "latest_leave_min": latest_leave, "buffer_min": BUFFER_MIN,
             "day2_start_min": DAY2_START if nights else None, "day1_end_min": DAY1_END if nights else None,
@@ -233,6 +233,14 @@ def enrich(c):
         p["photos"] = places.commons_photos(p["lat"], p["lon"], p["lead_file"])
     except Exception:
         p["photos"] = []
+    plan = c.get("plan")
+    if plan:  # weather for each day of the trip; [] when the date is beyond the forecast
+        try:
+            days = places.weather(p["lat"], p["lon"], date.fromisoformat(plan["date"]),
+                                  date.fromisoformat(plan["return_date"]))
+        except Exception:
+            days = []
+        plan["weather"] = {"days": days, "source": places.WEATHER_SOURCE}
     if not p["website"] and c["website"] and places.website_loads(c["website"]):
         p["website"], p["website_source"] = c["website"], "AI suggestion, checked that it loads"
     return c

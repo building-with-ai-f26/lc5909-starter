@@ -82,7 +82,7 @@ class StubbedWeb(unittest.TestCase):
     def setUp(self):
         self.t = make_transit()
         self._saved = {k: getattr(agent.places, k) for k in
-                       ("wikipedia", "wikidata_websites", "nominatim", "commons_photos", "website_loads")}
+                       ("wikipedia", "wikidata_websites", "nominatim", "commons_photos", "website_loads", "weather")}
         agent.places.wikipedia = lambda titles: {
             "Washburn Trail": dict(COLD_SPRING_TRAIL, title="Washburn Trail", summary="A trail.", wiki_url="https://en.wikipedia.org/wiki/x",
                                    wikidata="Q1", lead_file=None, infobox_website=None),
@@ -93,6 +93,9 @@ class StubbedWeb(unittest.TestCase):
         agent.places.nominatim = lambda name, town: None  # the made-up farm is not on the map
         agent.places.commons_photos = lambda lat, lon, lead=None: [{"url": "https://upload.wikimedia.org/a.jpg"}]
         agent.places.website_loads = lambda url: True
+        agent.places.weather = lambda lat, lon, first, last: [
+            dict(agent.places.describe_weather(71, -2, -8, 80), date=first.isoformat(), code=71, tmax_c=-2, tmin_c=-8,
+                 rain_pct=80, sunrise="07:10", sunset="16:30")]
 
     def tearDown(self):
         for k, v in self._saved.items():
@@ -283,6 +286,32 @@ class MorePlacesTest(StubbedWeb):
                      exclude=["Old Favorite"])
         self.assertIn("Old Favorite", asked[1])
         self.assertIn("Beacon Riverfront", asked[1])
+
+
+class WeatherTest(StubbedWeb):
+    def test_each_result_gets_the_forecast_with_its_source(self):
+        x = self.run_search()["results"][0]
+        w = x["plan"]["weather"]
+        self.assertEqual(w["days"][0]["date"], "2026-12-09")
+        self.assertEqual((w["days"][0]["mood"], w["days"][0]["sunset"]), ("snow", "16:30"))
+        self.assertIn("Open-Meteo", w["source"])
+
+    def test_weather_failure_never_breaks_a_search(self):
+        def boom(*a):
+            raise OSError("down")
+        agent.places.weather = boom
+        x = self.run_search()["results"][0]
+        self.assertEqual(x["plan"]["weather"]["days"], [])
+
+    def test_describe_weather_rules(self):
+        d = agent.places.describe_weather
+        self.assertEqual(d(0, 20, 10, 0)["mood"], "sunny")
+        self.assertIn("Good weather", d(0, 20, 10, 0)["tips"][0])
+        snow = d(73, -1, -6, 60)["tips"]
+        self.assertTrue(any("Snow" in t for t in snow) and any("rain jacket" in t for t in snow) and any("Freezing" in t for t in snow))
+        self.assertIn("Hot", d(1, 31, 22, 0)["tips"][0])
+        self.assertIn("Chilly", d(1, 7, 1, 2)["tips"][0])  # a December day near the city
+        self.assertEqual(d(999, 10, 5, 0)["label"], "Unknown")
 
 
 class ResolveTest(StubbedWeb):
