@@ -1,7 +1,7 @@
 """TrailTrain local prototype server (Python standard library only).
 
 Run:  python3 app/server.py   then open http://localhost:8000
-Stateless: each search is computed on request and nothing is stored.
+No database: each search is computed on request. Only an in-memory cache of AI replies (llm.py) is kept.
 At startup (and once a day) it downloads the MTA timetables; until that
 finishes, /api/search answers 503 "loading".
 """
