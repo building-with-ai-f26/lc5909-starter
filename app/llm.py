@@ -59,7 +59,9 @@ def build_prompt(today):
         '  "date": trip date as YYYY-MM-DD, or null if not stated ("this Wednesday" = the next Wednesday on or after today)\n'
         '  "earliest_departure": earliest time they can leave, 24h HH:MM, or null\n'
         '  "theme": the wish in 2-5 English words, e.g. "Farm animals"\n'
-        '  "follow_up": at most 2 short questions, ONLY if something essential is truly ambiguous; usually []\n'
+        '  "follow_up": at most 2 items, ONLY if something essential is truly ambiguous, else []. Each is '
+        '{"question": short question, "options": 2-3 short answers the user can tap (1-4 words each, e.g. '
+        '["Snowy landscape", "Lakeside view"])}\n'
         f'  "candidates": {MAX_CANDIDATES} places, best match first. Each:\n'
         '     "name": official name\n'
         '     "wikipedia_title": exact English Wikipedia article title if one exists, else null\n'
@@ -184,9 +186,17 @@ def normalize_search(raw, today):
     n = data.get("nights_asked")
     if out["nights"] and isinstance(n, int) and not isinstance(n, bool) and n > 1:
         out["notes"].append(f"TrailTrain plans up to one night for now, so this is a 2-day trip with 1 night, not {n} nights.")
-    fu = data.get("follow_up")
-    if isinstance(fu, list):
-        out["follow_up"] = [q for q in (_text(x, 120) for x in fu) if q][:2]
+    for f in data.get("follow_up") or [] if isinstance(data.get("follow_up"), list) else []:
+        if isinstance(f, str):  # older shape: just the question
+            f = {"question": f}
+        q = _text(f.get("question"), 120) if isinstance(f, dict) else None
+        if not q:
+            continue
+        opts = f.get("options") if isinstance(f.get("options"), list) else []
+        opts = list(dict.fromkeys(o for o in (_text(x, 40) for x in opts) if o))[:3]
+        out["follow_up"].append({"question": q, "options": opts})
+        if len(out["follow_up"]) >= 2:
+            break
 
     seen = set()
     for c in data.get("candidates") or []:
