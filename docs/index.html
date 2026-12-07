@@ -182,7 +182,7 @@
     <section id="live-demo">
       <h2>Product Showcase (Prototype / Live App / 2-Min Video)</h2>
       <p>
-        <strong>Current Status:</strong> Build 4 · AI parsing eval 16/40 → 39/40 · live at <a href="https://lc5909-starter.onrender.com">lc5909-starter.onrender.com</a> (Render, free tier: the first load can take about 50s)<br />
+        <strong>Current Status:</strong> Build 5 · shipped: keyword search, 2–3 verified trips, 130 automated tests · live at <a href="https://lc5909-starter.onrender.com">lc5909-starter.onrender.com</a> (Render, free tier: the first load can take about 50s)<br />
         <strong>Demo:</strong> screenshots below are from earlier builds; new screenshots of the keyword search come with the 2-minute video.
       </p>
       <figure style="margin:0 0 12px;">
@@ -206,7 +206,7 @@
         <li>Plan page: photos, map, the day timeline, the last two trains home, and official links, each with its source</li>
       </ol>
       <p class="meta">Dec 6: the screenshots above show the earlier group version (invite link, join form, simulated delay). Those features were removed; group planning moves to phase 2.</p>
-      <p class="meta">The app runs locally through Week 4. The cloud URL and 2-minute video come in Build 5.</p>
+      <p class="meta">Dec 7: the app is live on Render (link above). 2-minute video: <span class="todo">[TODO: video link]</span></p>
     </section>
 
     <!-- LIVING PRD (Updated every week!) -->
@@ -429,17 +429,36 @@
           <li><strong>What shipped:</strong> A 4-rule rubric, a 10-case test set, and an automatic scorer (<code>evals/</code>). Score went from 16/40 to 39/40. Changes in <code>app/llm.py</code>: model thinking turned off, a larger reply budget, concrete examples and rules in the prompt, an <code>unclear</code> list that becomes questions for the organizer, an <code>off_topic</code> flag that fills nothing, and “7pm”-style times converted. 22 unit tests pass (3 new). Deployed to the live app on Render.</li>
           <li><strong>What I learned / what broke:</strong> The biggest failure was not the one I predicted. I expected wrong dates. Instead, 6 of 10 replies were cut off because hidden reasoning tokens used up <code>max_tokens</code>. Real users on the live app would have seen “not valid JSON” about half the time. My first fix then over-corrected: the AI asked questions about everything, and the “count the speaker” rule turned “3 ppl” into 4. A second, narrower prompt fixed both.</li>
           <li><strong>PRD v4 changes:</strong> The riskiest assumption is now reliability before accuracy, and notes are questions, not silent blanks (see §3).</li>
-          <li><strong>Cost & time this week:</strong> ~$0.003 in OpenRouter calls for about 35 eval runslt; $0.01 in OpenRouter calls (about 40 eval calls) · <span class="todo">[TODO] hours</span></li>
+          <li><strong>Cost & time this week:</strong> $0.01 in OpenRouter calls (about 40 eval calls) · <span class="todo">[TODO] hours</span></li>
         </ul>
       </div>
 
       <div class="log-entry">
         <h3>Build 5 · Ship.installer: Launch Ops, Rollback Check & 2-Min Video (Due Dec 7)</h3>
         <ul>
-          <li><strong>Launch Ops & Safety:</strong> [Verified no exposed keys, set spend cap, tested 2-minute rollback]</li>
-          <li><strong>2-Minute Video & Final Polish:</strong> [Link/embed above]</li>
-          <li><strong>Cost & time this week:</strong> $[0.00] · [0] hours</li>
+          <li><strong>Deploy:</strong> Render free web service from <code>render.yaml</code>, deployed by hand from <code>main</code> after each merged PR. The last deploy (PR #33, commit <code>ff1e43b</code>) went from “Deploying…” to “Your service is live” in 11 seconds. Secrets (<code>OPENROUTER_API_KEY</code>, <code>SUPABASE_URL</code>, <code>SUPABASE_SECRET_KEY</code>) are set only in the Render dashboard.</li>
+          <li><strong>Rollback check:</strong> Rolled back from the Render Events page to the previous live deploy (PR #31) and the site was serving the old version again in <strong>15.8 seconds</strong>, well under the 2-minute goal. Then redeployed <code>main</code>.</li>
+          <li><strong>Spend cap:</strong> OpenRouter credit limit of <strong>$5</strong> on the key. The server also limits each visitor to 5 searches a minute, and caches answers for the day so the same words never cost twice.</li>
+          <li><strong>Keys:</strong> No key in browser code or in git; the only key in the page is PostHog’s public <code>phc_</code> project key. Checked Dec 7: a scan of the full git history for OpenRouter (<code>sk-or-v1-</code>) and Supabase (<code>sb_secret_</code>) keys found 0 matches, the live page contains 0, and <code>.env</code> is git-ignored.</li>
+          <li><strong>Monitoring:</strong> Render build and runtime logs (below), and PostHog session replays of the live site.</li>
+          <li><strong>Outside tester:</strong> A classmate used the live app and finished the whole workflow (search → plan page) without any help.</li>
+          <li><strong>2-Minute Video & Final Polish:</strong> <span class="todo">[TODO: video link]</span>. Final polish this week: the winter home page with “Where people went recently” cards and how many people went in the last 7 days.</li>
+          <li><strong>Cost & time this week:</strong> $0.31 in OpenRouter calls (searches, evals and testing; Render, Supabase and PostHog on free tiers) · 10 hours</li>
         </ul>
+        <div class="grid-2" style="margin:12px 0;">
+          <figure style="margin:0;">
+            <img src="assets/render-deploys.png" alt="Render Events page: deploy of PR #33 live, earlier deploys with Rollback buttons" style="width:100%;border:1px solid var(--border);border-radius:8px;" />
+            <figcaption class="meta">Render Events: each manual deploy, with a one-click Rollback.</figcaption>
+          </figure>
+          <figure style="margin:0;">
+            <img src="assets/render-logs.png" alt="Render logs: Deploying, Running python3 app/server.py, Your service is live" style="width:100%;border:1px solid var(--border);border-radius:8px;" />
+            <figcaption class="meta">Render logs: deploying to live in seconds.</figcaption>
+          </figure>
+        </div>
+        <figure style="margin:0 0 12px;">
+          <img src="assets/posthog-replay.png" alt="PostHog session replay of the live TrailTrain home page" style="width:100%;border:1px solid var(--border);border-radius:8px;" />
+          <figcaption class="meta">PostHog session replay of a visit to the live site.</figcaption>
+        </figure>
       </div>
     </section>
   </div>
