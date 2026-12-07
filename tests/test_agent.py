@@ -93,6 +93,8 @@ class StubbedWeb(unittest.TestCase):
         agent.places.nominatim = lambda name, town: None  # the made-up farm is not on the map
         agent.places.commons_photos = lambda lat, lon, lead=None: [{"url": "https://upload.wikimedia.org/a.jpg"}]
         agent.places.website_loads = lambda url: True
+        self._saved_alerts = agent.alerts.fetch
+        agent.alerts.fetch = lambda agency: []  # no network
         agent.places.weather = lambda lat, lon, first, last: [
             dict(agent.places.describe_weather(71, -2, -8, 80), date=first.isoformat(), code=71, tmax_c=-2, tmin_c=-8,
                  rain_pct=80, sunrise="07:10", sunset="16:30")]
@@ -100,6 +102,7 @@ class StubbedWeb(unittest.TestCase):
     def tearDown(self):
         for k, v in self._saved.items():
             setattr(agent.places, k, v)
+        agent.alerts.fetch = self._saved_alerts
 
     def run_search(self, length="day"):
         suggest = lambda text, today, avoid=None: llm.normalize_search(AI_REPLY, today)
@@ -312,6 +315,16 @@ class WeatherTest(StubbedWeb):
         self.assertIn("Hot", d(1, 31, 22, 0)["tips"][0])
         self.assertIn("Chilly", d(1, 7, 1, 2)["tips"][0])  # a December day near the city
         self.assertEqual(d(999, 10, 5, 0)["label"], "Unknown")
+
+
+class PlanAlertsTest(StubbedWeb):
+    def test_results_carry_matching_alerts(self):
+        agent.alerts.fetch = lambda agency: [{"id": "w", "type": "Planned work", "header": "Buses replace trains",
+                                              "detail": "", "severity": "warn", "routes": {"R"}, "trips": set(),
+                                              "stops": set(), "periods": [(0, 2 ** 40)]}]
+        x = self.run_search()["results"][0]
+        self.assertEqual([a["header"] for a in x["plan"]["alerts"]], ["Buses replace trains"])
+        self.assertIn("mta.info", x["plan"]["alerts_url"])
 
 
 class ResolveTest(StubbedWeb):

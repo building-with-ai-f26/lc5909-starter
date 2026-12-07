@@ -327,6 +327,7 @@ function card(x, i) {
         <span class="tag">${esc(p.railroad)} · ${esc(p.station.name)}</span>
         <span class="tag">${ICON[p.access.mode]} ${p.access.minutes} min from station</span>
         ${wxTag(p)}
+        ${(p.alerts || []).some((a) => a.severity === "warn") ? `<span class="tag warn">⚠ MTA alert</span>` : ""}
         ${p.nights ? `<span class="tag">🛏 1 night${p.auto_overnight ? " (too far for a day)" : ""}</span>` : ""}
         ${x.seasonal_note ? `<span class="tag warn">⚠ season</span>` : ""}
       </div>
@@ -354,6 +355,7 @@ function openPlan(i) {
           <div class="t">${esc(p.latest_leave)}</div>
           <div class="muted">${p.access.mode === "walk" ? "walk" : "taxi"} ${p.access.minutes} min + 15 min spare, to catch the ${esc(p.last_two[0].dep)} train${p.last_two.length > 1 ? " (the second-to-last; the last one is your backup)" : " (the only one left)"}</div>
         </div>
+        ${alertBox(p)}
         <div id="wx"></div>
         <h3>Trains home from ${esc(p.station.name)}${p.nights ? " on " + esc(p.return_label) : ""}</h3>
         <p>Suggested: <b>${esc(p.recommended_return.dep)}</b> → ${esc(p.start.name)} ${esc(p.recommended_return.arr)}<br><span class="muted">Last two of the day:</span><br>${last2}</p>
@@ -616,6 +618,14 @@ function sunsetOn(p, day) {
 
 // ---- Weather: real Open-Meteo forecast. Tap the panel to switch °F/°C; tabs switch days on 1-night trips.
 const temp = (c) => c == null ? "–" : UNIT === "F" ? Math.round(c * 9 / 5 + 32) : c;
+
+function alertBox(p) {
+  const list = p.alerts || [];
+  if (!list.length) return `<p class="muted" style="font-size:13px">✓ No MTA service alerts on these trains right now. <a href="${safeHref(p.alerts_url)}" target="_blank" rel="noopener">MTA alerts ↗</a></p>`;
+  return list.map((a) => `<div class="note${a.severity === "warn" ? " warn" : ""}">${a.severity === "warn" ? "⚠" : "ℹ"} <b>${esc(a.type)}:</b> ${esc(a.header)}
+      ${a.detail ? `<details><summary class="muted">More</summary>${esc(a.detail)}</details>` : ""}</div>`).join("")
+    + `<p class="muted" style="font-size:13px">Live MTA service alerts for these lines and stations. Check again on the day: <a href="${safeHref(p.alerts_url)}" target="_blank" rel="noopener">MTA alerts ↗</a></p>`;
+}
 
 function wxTag(p) {
   const d = p.weather && p.weather.days[0];
