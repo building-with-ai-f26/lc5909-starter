@@ -20,6 +20,7 @@
 app/
   server.py            HTTP server + JSON API (/api/stations, /api/search, /api/me, /api/prefs, /api/forget); loads MTA timetables in the background
   agent.py             The agent: AI ideas -> verified places -> trains there and back -> latest time to leave -> day timeline
+  alerts.py            MTA service alerts (GTFS-realtime JSON, no key): matched to a plan's trains, lines, stations and day
   memory.py            Supabase REST client: anonymous user prefs and last 10 searches; forget
   llm.py               One OpenRouter call: keywords -> up to 8 candidate places; validates the model's JSON
   places.py            Wikipedia / Wikidata / OpenStreetMap / Wikimedia Commons lookups; official-website check

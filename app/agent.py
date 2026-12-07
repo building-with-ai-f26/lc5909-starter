@@ -19,6 +19,7 @@ import urllib.parse
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
 
+import alerts
 import llm
 import places
 import transit as tr
@@ -61,6 +62,7 @@ def _journey(j):
     return {
         "dep": tr.to_hhmm(j["dep"]), "arr": tr.to_hhmm(j["arr"]), "dep_min": j["dep"], "arr_min": j["arr"],
         "legs": [{"train": l["train"], "line": l["line"], "headsign": l["headsign"], "from": l["from"],
+                  "route_id": l.get("route_id"), "trip_id": l.get("trip_id"),
                   "to": l["to"], "dep": tr.to_hhmm(l["dep"]), "arr": tr.to_hhmm(l["arr"])} for l in j["legs"]],
     }
 
@@ -241,6 +243,11 @@ def enrich(c):
         except Exception:
             days = []
         plan["weather"] = {"days": days, "source": places.WEATHER_SOURCE}
+        try:  # MTA service alerts (planned work, delays) on this plan's lines, stations and days
+            plan["alerts"] = alerts.for_plan(plan, date.fromisoformat(plan["date"]), date.fromisoformat(plan["return_date"]))
+        except Exception:
+            plan["alerts"] = []
+        plan["alerts_url"] = alerts.ALERTS_URL
     if not p["website"] and c["website"] and places.website_loads(c["website"]):
         p["website"], p["website_source"] = c["website"], "AI suggestion, checked that it loads"
     return c
