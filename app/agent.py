@@ -20,6 +20,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
 
 import alerts
+import hours as oh
 import llm
 import places
 import transit as tr
@@ -35,6 +36,7 @@ DETOUR = 1.4             # road distance / straight-line distance
 TAXI_MAX_KM = math.floor(TAXI_MAX_RIDE_MIN / 60 * TAXI_KMH / DETOUR * 10) / 10  # 14.2 km straight line
 DEFAULT_DEPARTURE = "08:00"
 MAX_OSM_LOOKUPS = 4      # Nominatim allows 1 request/second
+MAX_HOURS_LOOKUPS = 5    # opening-hours lookups per search (also Nominatim, so about 1 second each)
 DAY1_END = 18 * 60       # overnight: day 1 sightseeing until about 6pm, then check in
 DAY2_START = 9 * 60 + 30 # overnight: back at the place at 9:30 on day 2
 LATEST_ARRIVAL = 21 * 60 # overnight: arriving later than 9pm is not a plan
@@ -234,7 +236,7 @@ def resolve(cands):
             site = sites.get(w["wikidata"])
             found.append(dict(c, place={
                 "lat": w["lat"], "lon": w["lon"], "title": w["title"], "summary": w["summary"],
-                "wiki_url": w["wiki_url"], "lead_file": w["lead_file"], "found_on": "Wikipedia",
+                "wiki_url": w["wiki_url"], "lead_file": w["lead_file"], "found_on": "Wikipedia", "wikidata": w["wikidata"],
                 "website": site or w["infobox_website"],
                 "website_source": "Wikidata" if site else ("Wikipedia" if w["infobox_website"] else None),
             }))
@@ -253,6 +255,7 @@ def resolve(cands):
             found.append(dict(c, place={
                 "lat": o["lat"], "lon": o["lon"], "title": o["title"], "summary": "", "wiki_url": None,
                 "osm_url": o["osm_url"], "lead_file": None, "found_on": "OpenStreetMap",
+                "opening_hours": o.get("opening_hours"),
                 "website": o["website"], "website_source": "OpenStreetMap" if o["website"] else None,
             }))
     return found, missing, skipped
@@ -318,6 +321,29 @@ NOT_FOUND = "Not found near New York City on Wikipedia or OpenStreetMap, so not 
 NOT_CHECKED = "Not checked: no Wikipedia article, and the OpenStreetMap lookup limit for one search was reached."
 
 
+def open_check(osm, plan, day):
+    """(hours info for the page, reason to reject or None). Rejects a place that OpenStreetMap says is closed
+    that day (on both days for one night), or that closes before the user gets there."""
+    if not osm:
+        return {"status": "unknown", "source": None}, None
+    days = [day] + ([day + timedelta(days=1)] if plan["nights"] else [])
+    checks = [oh.on(osm["opening_hours"], d) for d in days]
+    info = {"status": checks[0]["status"], "text": checks[0]["text"], "raw": osm["opening_hours"],
+            "source": "OpenStreetMap", "osm_url": osm["osm_url"],
+            "days": [{"date": d.isoformat(), "status": c["status"], "text": c["text"]} for d, c in zip(days, checks)]}
+    if any(c["status"] == "unknown" for c in checks):
+        return info, None
+    label = day.strftime("%A %b %-d")
+    if all(c["status"] == "closed" for c in checks):
+        both = " and the next day" if plan["nights"] else ""
+        return info, f"Closed on {label}{both} (OpenStreetMap hours: \"{osm['opening_hours']}\")."
+    first = checks[0]
+    if not plan["nights"] and first["status"] == "open" and max(b for _, b in first["spans"]) <= plan["at_place_min"]:
+        closes = tr.to_hhmm(max(b for _, b in first["spans"]))
+        return info, f"Closes at {closes} on {label}, before you can get there ({plan['at_place']})."
+    return info, None
+
+
 def day2_minutes(c):
     return sum(a["minutes"] for a in c["activities"] if a.get("day") == 2) or 120
 
@@ -329,6 +355,7 @@ def check(cands, transit, day, origin_id, earliest, source, room, nights=0, auto
     """
     results, rejected = [], []
     found, missing, skipped = resolve(cands)
+    lookups = MAX_HOURS_LOOKUPS
     for c in found:
         if len(results) >= room:
             break
@@ -339,6 +366,19 @@ def check(cands, transit, day, origin_id, earliest, source, room, nights=0, auto
                 plan = dict(longer, auto_overnight=True)
         if not plan["ok"]:
             rejected.append({"name": c["name"], "reason": plan["reason"]})
+            continue
+        osm = None
+        if c["place"].get("opening_hours"):  # found on OpenStreetMap already
+            osm = {"name": c["place"]["title"], "opening_hours": c["place"]["opening_hours"], "osm_url": c["place"]["osm_url"]}
+        elif lookups > 0:  # only for places that passed the train check
+            lookups -= 1
+            try:
+                osm = places.hours_lookup(c["name"], c["town"], c["place"]["lat"], c["place"]["lon"])
+            except Exception:
+                osm = None
+        plan["hours"], closed = open_check(osm, plan, day)
+        if closed:
+            rejected.append({"name": c["name"], "reason": closed})
             continue
         if plan["nights"]:
             c = dict(c, stay_checked=find_stay(c))
